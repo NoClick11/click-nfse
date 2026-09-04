@@ -1,0 +1,15 @@
+/vendor/
+/build/
+/.phpunit.cache/
+.phpunit.result.cache
+composer.lock
+.DS_Store
+.idea/
+.vscode/
+
+# Nunca versionar material de certificado ou XML com dado fiscal real
+*.pfx
+*.p12
+*.pem
+*.key
+/tests/Fixtures/certificados/

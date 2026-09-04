@@ -1,0 +1,60 @@
+{
+    "name": "manuelbaham/laravel-nfse-nacional",
+    "description": "Emissão de NFS-e no padrão nacional (Sistema Nacional NFS-e / Sefin Nacional) para aplicações Laravel: DPS assinada em XMLDSIG, envio com mTLS, cancelamento, análise fiscal e DANFSe.",
+    "keywords": ["nfse", "nfse-nacional", "nota-fiscal", "sefin", "dps", "danfse", "laravel", "fiscal", "brasil"],
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Manuel Baham",
+            "email": "manuel.baham.dev@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-dom": "*",
+        "ext-gd": "*",
+        "ext-json": "*",
+        "ext-libxml": "*",
+        "ext-openssl": "*",
+        "ext-simplexml": "*",
+        "ext-zlib": "*",
+        "illuminate/bus": "^13.0",
+        "illuminate/console": "^13.0",
+        "illuminate/contracts": "^13.0",
+        "illuminate/database": "^13.0",
+        "illuminate/http": "^13.0",
+        "illuminate/queue": "^13.0",
+        "illuminate/support": "^13.0",
+        "barryvdh/laravel-dompdf": "^3.1",
+        "chillerlan/php-qrcode": "^5.0",
+        "robrichards/xmlseclibs": "^3.1"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.18",
+        "orchestra/testbench": "^11.0",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "NfseNacional\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "NfseNacional\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "NfseNacional\\NfseNacionalServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
