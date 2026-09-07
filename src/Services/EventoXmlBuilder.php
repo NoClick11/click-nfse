@@ -20,7 +20,7 @@ class EventoXmlBuilder extends XmlNfseBuilder
      */
     private const DESCRICAO_CANCELAMENTO = 'Cancelamento de NFS-e';
 
-    private const DESCRICAO_ANALISE_FISCAL = 'Solicitacao de Analise Fiscal para Cancelamento de NFS-e';
+    private const DESCRICAO_ANALISE_FISCAL = 'Solicitação de Análise Fiscal para Cancelamento de NFS-e';
 
     /**
      * O campo de justificativa (TSMotivo) exige no mínimo 15 caracteres.

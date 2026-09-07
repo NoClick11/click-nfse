@@ -2,9 +2,9 @@
 
 namespace ClickNfse\Services;
 
+use Carbon\CarbonImmutable;
 use ClickNfse\Exceptions\NfseException;
 use ClickNfse\Models\NotaFiscal;
-use Carbon\CarbonImmutable;
 use SimpleXMLElement;
 
 /**
@@ -94,7 +94,8 @@ class DanfseService
 
             // Percentual aproximado de tributos (Lei 12.741/2012).
             'totalTributos' => $this->texto($dps?->valores?->trib?->totTrib?->pTotTribSN),
-            'informacoesComplementares' => $this->texto($inf?->valores?->xOutInf),
+            // xOutInf é irmão de <valores> em TCInfNFSe, não filho.
+            'informacoesComplementares' => $this->texto($inf?->xOutInf),
             'versaoAplicativo' => $this->texto($inf?->verAplic),
             'geradoEm' => CarbonImmutable::now()->format('d/m/Y H:i'),
         ];
@@ -158,7 +159,7 @@ class DanfseService
             'nome' => $this->texto($pessoa->xNome),
             'documento' => $this->documento($this->texto($pessoa->CNPJ), $this->texto($pessoa->CPF)),
             'im' => $this->texto($pessoa->IM),
-            'endereco' => $this->endereco($pessoa->end?->endNac),
+            'endereco' => $this->endereco($pessoa->end),
             'contato' => $this->contato($this->texto($pessoa->email), $this->texto($pessoa->fone)),
         ];
     }
@@ -175,9 +176,12 @@ class DanfseService
             $this->texto($endereco->xCpl),
         ])->filter()->implode(', ');
 
+        // O emitente traz CEP e UF no mesmo nível do logradouro
+        // (TCEnderecoEmitente); o tomador os guarda num <endNac> aninhado
+        // (TCEndereco), que também não tem UF — ela se deduz do município.
         $complemento = collect([
             $this->texto($endereco->xBairro),
-            $this->cep($this->texto($endereco->CEP)),
+            $this->cep($this->texto($endereco->CEP) ?? $this->texto($endereco->endNac?->CEP)),
             $this->texto($endereco->UF),
         ])->filter()->implode(' - ');
 

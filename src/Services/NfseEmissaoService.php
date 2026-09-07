@@ -2,10 +2,10 @@
 
 namespace ClickNfse\Services;
 
+use ClickNfse\Contracts\Faturavel;
 use ClickNfse\Exceptions\NfseException;
 use ClickNfse\Exceptions\NfseRejeicaoException;
 use ClickNfse\Gateways\NfseNacionalGateway;
-use ClickNfse\Contracts\Faturavel;
 use ClickNfse\Models\NotaFiscal;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\Response;
@@ -307,7 +307,7 @@ class NfseEmissaoService
         }
 
         // Uma nota rejeitada tem os dados congelados no momento da rejeição.
-        // Ressincronizar a competência com a lógica atual (fuso de Salvador) e
+        // Ressincronizar a competência com a lógica atual (fuso configurado) e
         // reabrir a nota para envio é o que faz uma correção de bug — como a do
         // E0015 — surtir efeito ao reemitir, sem exigir edição manual no banco.
         if ($nota->status === NotaFiscal::STATUS_REJEITADA) {

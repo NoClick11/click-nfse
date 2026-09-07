@@ -2,8 +2,8 @@
 
 namespace ClickNfse\Services;
 
-use ClickNfse\Exceptions\NfseException;
 use Carbon\CarbonImmutable;
+use ClickNfse\Exceptions\NfseException;
 use OpenSSLAsymmetricKey;
 
 /**

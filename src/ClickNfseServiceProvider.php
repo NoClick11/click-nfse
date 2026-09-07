@@ -2,12 +2,12 @@
 
 namespace ClickNfse;
 
-use Illuminate\Support\ServiceProvider;
 use ClickNfse\Console\Commands\AcompanharAnalisesCommand;
 use ClickNfse\Console\Commands\ReconciliarNotasCommand;
 use ClickNfse\Console\Commands\VerificarCertificadoCommand;
 use ClickNfse\Gateways\NfseNacionalGateway;
 use ClickNfse\Services\CertificadoService;
+use Illuminate\Support\ServiceProvider;
 
 class ClickNfseServiceProvider extends ServiceProvider
 {

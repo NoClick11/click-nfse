@@ -7,6 +7,8 @@ use ClickNfse\Exceptions\NfseRejeicaoException;
 use ClickNfse\Gateways\NfseNacionalGateway;
 use ClickNfse\Jobs\AcompanharAnaliseFiscalNfseJob;
 use ClickNfse\Models\NotaFiscal;
+use DOMDocument;
+use DOMElement;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -104,12 +106,14 @@ class NfseCancelamentoService
             return $this->registrarFalhaCancelamento($nota, $resposta);
         }
 
-        $nota->forceFill([
+        $retorno = $this->extrairXmlEvento($resposta);
+
+        $nota->forceFill(array_merge([
             'cancelamento_status' => NotaFiscal::CANC_ANALISE_SOLICITADA,
             'cancelamento_xml' => $xml,
-            'cancelamento_retorno_xml' => $this->extrairXmlEvento($resposta),
+            'cancelamento_retorno_xml' => $retorno,
             'cancelamento_erros' => null,
-        ])->save();
+        ], $this->identificacaoDoEvento($nota, $retorno)))->save();
 
         Log::info('NFS-e: análise fiscal de cancelamento solicitada', [
             'nota_id' => $nota->id,
@@ -224,13 +228,15 @@ class NfseCancelamentoService
 
     private function registrarCancelamento(NotaFiscal $nota, Response $resposta): NotaFiscal
     {
-        $nota->forceFill([
+        $retorno = $this->extrairXmlEvento($resposta);
+
+        $nota->forceFill(array_merge([
             'status' => NotaFiscal::STATUS_CANCELADA,
             'cancelamento_status' => NotaFiscal::CANC_DEFERIDO,
-            'cancelamento_retorno_xml' => $this->extrairXmlEvento($resposta),
+            'cancelamento_retorno_xml' => $retorno,
             'cancelamento_erros' => null,
             'cancelado_at' => now(),
-        ])->save();
+        ], $this->identificacaoDoEvento($nota, $retorno)))->save();
 
         Log::info('NFS-e cancelada', [
             'nota_id' => $nota->id,
@@ -275,6 +281,107 @@ class NfseCancelamentoService
                 $codigos,
                 true
             ));
+    }
+
+    /**
+     * Lê, do evento devolvido pela Sefin, o identificador e o número sequencial
+     * que ela atribuiu ao registro.
+     *
+     * Os dois são gerados do lado do servidor: o pedido que enviamos não os
+     * carrega. O identificador é o que se cita à prefeitura ao tratar de um
+     * evento específico, e o sequencial é o que endereça o evento na consulta
+     * posterior — até aqui ele era presumido como 1, o que só vale enquanto
+     * houver um único evento daquele tipo na nota.
+     *
+     * A leitura é tolerante a falha de propósito: neste ponto o cancelamento
+     * já foi aceito, e não registrar um dado de auditoria é muito melhor do
+     * que derrubar a transação que grava o desfecho.
+     *
+     * @return array<string, string|int> atributos a acrescentar à nota
+     */
+    private function identificacaoDoEvento(NotaFiscal $nota, ?string $xml): array
+    {
+        $infEvento = $this->localizarInfEvento($xml);
+
+        if ($infEvento === null) {
+            return [];
+        }
+
+        $atributos = [];
+
+        $id = $infEvento->getAttribute('Id');
+
+        if ($id !== '') {
+            $atributos['cancelamento_evento_id'] = $id;
+        }
+
+        $sequencia = $infEvento
+            ->getElementsByTagNameNS(XmlNfseBuilder::NAMESPACE_NFSE, 'nSeqEvento')
+            ->item(0)?->textContent;
+
+        if (is_numeric($sequencia)) {
+            $atributos['cancelamento_n_ped'] = (int) $sequencia;
+
+            $this->conferirIdentificador($nota, $id, (int) $sequencia);
+        }
+
+        return $atributos;
+    }
+
+    /**
+     * Confere se o identificador devolvido corresponde à nota e ao evento que
+     * pedimos.
+     *
+     * Só registra aviso: uma divergência aqui indica resposta associada a outro
+     * documento, o que é um problema de diagnóstico, não motivo para desfazer
+     * um cancelamento que a Sefin já aceitou.
+     */
+    private function conferirIdentificador(NotaFiscal $nota, string $recebido, int $sequencia): void
+    {
+        if ($recebido === '' || blank($nota->chave_acesso) || blank($nota->cancelamento_tipo_evento)) {
+            return;
+        }
+
+        try {
+            $esperado = DpsIdGenerator::paraEvento(
+                $nota->chave_acesso,
+                (string) $nota->cancelamento_tipo_evento,
+                $sequencia,
+            );
+        } catch (NfseException) {
+            return;
+        }
+
+        if ($esperado !== $recebido) {
+            Log::warning('NFS-e: identificador do evento devolvido difere do esperado', [
+                'nota_id' => $nota->id,
+                'esperado' => $esperado,
+                'recebido' => $recebido,
+            ]);
+        }
+    }
+
+    private function localizarInfEvento(?string $xml): ?DOMElement
+    {
+        if (blank($xml)) {
+            return null;
+        }
+
+        $doc = new DOMDocument;
+
+        // O @ é necessário: sob o handler de erros do Laravel o warning do
+        // libxml vira ErrorException antes de loadXML() devolver false.
+        if (! @$doc->loadXML((string) $xml)) {
+            Log::warning('NFS-e: XML do evento devolvido pela Sefin não pôde ser lido');
+
+            return null;
+        }
+
+        $infEvento = $doc
+            ->getElementsByTagNameNS(XmlNfseBuilder::NAMESPACE_NFSE, 'infEvento')
+            ->item(0);
+
+        return $infEvento instanceof DOMElement ? $infEvento : null;
     }
 
     private function extrairXmlEvento(Response $resposta): ?string

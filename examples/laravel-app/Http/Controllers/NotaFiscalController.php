@@ -2,16 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use ClickNfse\Exceptions\NfseException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\NotaFiscal\CancelarNotaFiscalRequest;
 use App\Http\Resources\Api\V1\Admin\NotaFiscalDetalheResource;
 use App\Http\Resources\Api\V1\Admin\NotaFiscalResource;
-use ClickNfse\Jobs\CancelarNfseJob;
 use Barryvdh\DomPDF\Facade\Pdf;
 use chillerlan\QRCode\Output\QRGdImagePNG;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Jobs\CancelarNfseJob;
 use ClickNfse\Models\NotaFiscal;
 use ClickNfse\Services\CertificadoService;
 use ClickNfse\Services\ConvenioMunicipalService;
@@ -264,5 +264,4 @@ class NotaFiscalController extends Controller
             ];
         }
     }
-
 }

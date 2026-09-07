@@ -42,7 +42,10 @@ class XmlDSigSigner
         $doc->preserveWhiteSpace = true;
         $doc->formatOutput = false;
 
-        if (! $doc->loadXML($xml)) {
+        // O @ é necessário: sob o handler de erros do Laravel o warning do
+        // libxml vira ErrorException antes de loadXML() devolver false, e
+        // quem chama receberia essa exceção genérica em vez da nossa.
+        if (! @$doc->loadXML($xml)) {
             throw new NfseException('XML inválido: não foi possível carregar o documento para assinatura.');
         }
 
@@ -107,7 +110,7 @@ class XmlDSigSigner
         $doc->preserveWhiteSpace = true;
         $doc->formatOutput = false;
 
-        if (! $doc->loadXML($xml)) {
+        if (! @$doc->loadXML($xml)) {
             return false;
         }
 

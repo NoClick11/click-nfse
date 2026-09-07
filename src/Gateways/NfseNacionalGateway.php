@@ -2,8 +2,8 @@
 
 namespace ClickNfse\Gateways;
 
-use ClickNfse\Services\CertificadoService;
 use Carbon\CarbonInterface;
+use ClickNfse\Services\CertificadoService;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
