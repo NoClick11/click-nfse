@@ -1,12 +1,12 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Exceptions\NfseRejeicaoException;
-use NfseNacional\Gateways\NfseNacionalGateway;
-use NfseNacional\Jobs\AcompanharAnaliseFiscalNfseJob;
-use NfseNacional\Models\NotaFiscal;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseRejeicaoException;
+use ClickNfse\Gateways\NfseNacionalGateway;
+use ClickNfse\Jobs\AcompanharAnaliseFiscalNfseJob;
+use ClickNfse\Models\NotaFiscal;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Log;
 use Throwable;

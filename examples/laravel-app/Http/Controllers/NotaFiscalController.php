@@ -2,20 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use NfseNacional\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\NotaFiscal\CancelarNotaFiscalRequest;
 use App\Http\Resources\Api\V1\Admin\NotaFiscalDetalheResource;
 use App\Http\Resources\Api\V1\Admin\NotaFiscalResource;
-use NfseNacional\Jobs\CancelarNfseJob;
-use App\Models\Assinatura;
-use App\Models\CompraCurso;
-use App\Models\CompraPlanilha;
-use NfseNacional\Models\NotaFiscal;
-use NfseNacional\Services\CertificadoService;
-use NfseNacional\Services\ConvenioMunicipalService;
-use NfseNacional\Services\DanfseService;
-use NfseNacional\Services\NfseEmissaoService;
+use ClickNfse\Jobs\CancelarNfseJob;
+use Barryvdh\DomPDF\Facade\Pdf;
+use chillerlan\QRCode\Output\QRGdImagePNG;
+use chillerlan\QRCode\QRCode;
+use chillerlan\QRCode\QROptions;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\CertificadoService;
+use ClickNfse\Services\ConvenioMunicipalService;
+use ClickNfse\Services\DanfseService;
+use ClickNfse\Services\NfseEmissaoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -35,10 +36,10 @@ class NotaFiscalController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $notas = NotaFiscal::query()
-            ->with(['pagamento', 'user'])
+            ->with('faturavel')
             ->where('ambiente', (int) config('nfse.ambiente'))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
-            ->when($request->filled('produto'), fn ($q) => $q->where('payable_type', $this->classeProduto($request->string('produto'))))
+            ->when($request->filled('faturavel_type'), fn ($q) => $q->where('faturavel_type', $request->string('faturavel_type')))
             ->when($request->filled('competencia'), fn ($q) => $q->whereBetween('competencia', [
                 $request->date('competencia')->startOfMonth(),
                 $request->date('competencia')->endOfMonth(),
@@ -62,7 +63,7 @@ class NotaFiscalController extends Controller
 
     public function show(NotaFiscal $notaFiscal): NotaFiscalDetalheResource
     {
-        return new NotaFiscalDetalheResource($notaFiscal->load(['pagamento', 'user']));
+        return new NotaFiscalDetalheResource($notaFiscal->load('faturavel'));
     }
 
     /**
@@ -194,10 +195,24 @@ class NotaFiscalController extends Controller
     public function danfse(NotaFiscal $notaFiscal, DanfseService $danfse): Response|JsonResponse
     {
         try {
-            $pdf = $danfse->gerar($notaFiscal);
+            $dados = $danfse->dadosParaView($notaFiscal);
         } catch (NfseException $e) {
             return response()->json(['message' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
+
+        // O QR Code é responsabilidade do host: a lib entrega apenas o
+        // conteúdo a codificar ($dados['urlConsulta']). O data-URI PNG evita
+        // requisição de rede — o dompdf roda com acesso remoto desabilitado.
+        $dados['qrCode'] = filled($dados['urlConsulta'])
+            ? (new QRCode(new QROptions([
+                'outputInterface' => QRGdImagePNG::class,
+                'outputBase64' => true,
+                'scale' => 5,
+                'quietzoneSize' => 2,
+            ])))->render($dados['urlConsulta'])
+            : null;
+
+        $pdf = Pdf::loadView('pdfs.danfse', $dados)->setPaper('a4', 'portrait');
 
         return $pdf->stream($danfse->nomeArquivo($notaFiscal));
     }
@@ -250,13 +265,4 @@ class NotaFiscalController extends Controller
         }
     }
 
-    private function classeProduto(string $produto): string
-    {
-        return match ($produto) {
-            'assinatura' => Assinatura::class,
-            'planilha' => CompraPlanilha::class,
-            'curso' => CompraCurso::class,
-            default => $produto,
-        };
-    }
 }

@@ -1,6 +1,6 @@
 <?php
 
-namespace NfseNacional\Exceptions;
+namespace ClickNfse\Exceptions;
 
 /**
  * Rejeição por regra de negócio da Sefin Nacional (respostas 400/403 com a

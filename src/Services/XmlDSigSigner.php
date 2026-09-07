@@ -1,8 +1,8 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseException;
 use DOMDocument;
 use DOMElement;
 use RobRichards\XMLSecLibs\XMLSecurityDSig;

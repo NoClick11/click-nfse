@@ -1,8 +1,8 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseException;
 
 /**
  * A API do Sistema Nacional NFS-e trafega os documentos XML compactados em

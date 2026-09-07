@@ -1,19 +1,19 @@
 <?php
 
-namespace NfseNacional\Console\Commands;
+namespace ClickNfse\Console\Commands;
 
-use NfseNacional\Models\NotaFiscal;
-use NfseNacional\Services\NfseCancelamentoService;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\NfseCancelamentoService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-#[Signature('nfse:acompanhar-analises')]
-#[Description('Verifica se a fiscalização municipal deferiu ou indeferiu os pedidos de cancelamento pendentes')]
 class AcompanharAnalisesCommand extends Command
 {
+    protected $signature = 'nfse:acompanhar-analises';
+
+    protected $description = 'Verifica se a fiscalização municipal deferiu ou indeferiu os pedidos de cancelamento pendentes';
+
     /**
      * Complementa o job de acompanhamento: se um job se perder na fila, a
      * varredura diária garante que nenhum pedido fique esquecido.

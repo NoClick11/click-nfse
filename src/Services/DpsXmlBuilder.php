@@ -1,9 +1,9 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Models\NotaFiscal;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Models\NotaFiscal;
 use DOMDocument;
 use DOMElement;
 
@@ -144,9 +144,9 @@ class DpsXmlBuilder extends XmlNfseBuilder
         $this->texto($cServ, 'cTribNac', $nota->c_trib_nac);
         $this->texto($cServ, 'xDescServ', $this->limitar($this->descricaoServico($nota), 2000));
 
-        // Código interno do contribuinte: guarda a referência do pagamento no
-        // gateway, o que facilita reconciliar nota e cobrança em auditoria.
-        $referencia = $this->alfanumerico((string) $nota->pagamento?->reference_id);
+        // Código interno do contribuinte: guarda a referência que o host
+        // informou, o que facilita reconciliar nota e cobrança em auditoria.
+        $referencia = $this->alfanumerico((string) $nota->referencia_externa);
 
         if ($referencia !== '') {
             $this->texto($cServ, 'cIntContrib', $referencia);
@@ -227,11 +227,16 @@ class DpsXmlBuilder extends XmlNfseBuilder
         return $optanteMeEpp && $apuraPeloSimples && $temRetencao;
     }
 
+    /**
+     * A descrição foi congelada na nota quando ela foi preparada; o fallback
+     * cobre notas antigas e faturáveis que não informaram texto algum, já que
+     * xDescServ é obrigatório no leiaute.
+     */
     private function descricaoServico(NotaFiscal $nota): string
     {
-        $descricoes = (array) config('nfse.descricoes');
-
-        return $descricoes[$nota->payable_type] ?? 'Prestacao de servico';
+        return filled($nota->descricao_servico)
+            ? (string) $nota->descricao_servico
+            : 'Prestacao de servico';
     }
 
     private function codigoMunicipioEmitente(): string

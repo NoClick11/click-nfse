@@ -1,29 +1,28 @@
 <?php
 
-namespace NfseNacional\Models;
+namespace ClickNfse\Models;
 
-use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
-use Spatie\Activitylog\Models\Concerns\LogsActivity;
 
-#[Fillable([
-    'pagamento_id', 'payable_type', 'payable_id', 'user_id',
-    'ambiente', 'serie', 'n_dps', 'dps_id', 'chave_acesso', 'numero_nfse',
-    'status', 'c_trib_nac', 'valor_servico', 'competencia',
-    'tomador_documento', 'tomador_tipo_doc', 'tomador_nome', 'tomador_email',
-    'dps_xml', 'nfse_xml', 'resposta_api', 'erros', 'erro_mensagem', 'tentativas',
-    'cancelamento_status', 'cancelamento_tipo_evento', 'cancelamento_n_ped',
-    'cancelamento_evento_id', 'cancelamento_motivo_codigo', 'cancelamento_motivo',
-    'cancelamento_xml', 'cancelamento_retorno_xml', 'cancelamento_erros', 'cancelado_at',
-    'emitido_at',
-])]
 class NotaFiscal extends Model
 {
-    use LogsActivity;
-
     protected $table = 'notas_fiscais';
+
+    /**
+     * @var list<string>
+     */
+    protected $fillable = [
+        'faturavel_type', 'faturavel_id', 'referencia_externa',
+        'ambiente', 'serie', 'n_dps', 'dps_id', 'chave_acesso', 'numero_nfse',
+        'status', 'c_trib_nac', 'descricao_servico', 'valor_servico', 'competencia',
+        'tomador_documento', 'tomador_tipo_doc', 'tomador_nome', 'tomador_email',
+        'dps_xml', 'nfse_xml', 'resposta_api', 'erros', 'erro_mensagem', 'tentativas',
+        'cancelamento_status', 'cancelamento_tipo_evento', 'cancelamento_n_ped',
+        'cancelamento_evento_id', 'cancelamento_motivo_codigo', 'cancelamento_motivo',
+        'cancelamento_xml', 'cancelamento_retorno_xml', 'cancelamento_erros', 'cancelado_at',
+        'emitido_at',
+    ];
 
     /** Linha criada e número alocado, ainda não enviada à Sefin. */
     public const STATUS_PENDENTE = 'PENDENTE';
@@ -89,22 +88,13 @@ class NotaFiscal extends Model
         ];
     }
 
-    public function pagamento(): BelongsTo
-    {
-        return $this->belongsTo(Pagamento::class);
-    }
-
     /**
-     * Produto que originou a nota (Assinatura, CompraPlanilha ou CompraCurso).
+     * O que originou a nota no domínio do host: o model que implementa
+     * ClickNfse\Contracts\Faturavel.
      */
-    public function payable(): MorphTo
+    public function faturavel(): MorphTo
     {
         return $this->morphTo();
-    }
-
-    public function user(): BelongsTo
-    {
-        return $this->belongsTo(User::class);
     }
 
     /**

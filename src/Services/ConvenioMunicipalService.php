@@ -1,8 +1,8 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Gateways\NfseNacionalGateway;
+use ClickNfse\Gateways\NfseNacionalGateway;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;

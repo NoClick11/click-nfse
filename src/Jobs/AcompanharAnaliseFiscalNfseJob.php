@@ -1,9 +1,9 @@
 <?php
 
-namespace NfseNacional\Jobs;
+namespace ClickNfse\Jobs;
 
-use NfseNacional\Models\NotaFiscal;
-use NfseNacional\Services\NfseCancelamentoService;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\NfseCancelamentoService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;

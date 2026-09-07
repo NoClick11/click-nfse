@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Api\V1\Admin\NotaFiscal;
 
-use NfseNacional\Models\NotaFiscal;
+use ClickNfse\Models\NotaFiscal;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;

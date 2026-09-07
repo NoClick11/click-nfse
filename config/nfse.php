@@ -18,6 +18,12 @@ return [
     // 1 = Produção, 2 = Homologação (produção restrita)
     'ambiente' => (int) env('NFSE_AMBIENTE', 2),
 
+    // Fuso em que dhEmi e dCompet são escritos na DPS. Use o do
+    // estabelecimento emissor: os dois campos precisam sair do mesmo fuso, ou
+    // um fato gerador de madrugada produz competência um dia à frente da
+    // emissão e a Sefin rejeita com E0015.
+    'timezone' => env('NFSE_TIMEZONE', 'America/Bahia'),
+
     // Sefin Nacional: emissão de DPS, consulta de NFS-e e registro de eventos
     'urls' => [
         1 => env('NFSE_URL_PRODUCAO', 'https://sefin.nfse.gov.br/SefinNacional'),

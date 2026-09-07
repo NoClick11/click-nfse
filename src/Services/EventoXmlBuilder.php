@@ -1,9 +1,9 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Models\NotaFiscal;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Models\NotaFiscal;
 use DOMDocument;
 
 /**

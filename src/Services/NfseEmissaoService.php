@@ -1,19 +1,20 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Exceptions\NfseRejeicaoException;
-use NfseNacional\Gateways\NfseNacionalGateway;
-use NfseNacional\Models\NotaFiscal;
-use App\Models\Pagamento;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseRejeicaoException;
+use ClickNfse\Gateways\NfseNacionalGateway;
+use ClickNfse\Contracts\Faturavel;
+use ClickNfse\Models\NotaFiscal;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Orquestra a emissão da NFS-e a partir de um pagamento confirmado.
+ * Orquestra a emissão da NFS-e a partir de um faturável confirmado.
  *
  * O fluxo é deliberadamente dividido em duas etapas: prepararNota() reserva o
  * número e persiste a intenção de emitir dentro de uma transação; emitir()
@@ -32,35 +33,36 @@ class NfseEmissaoService
     ) {}
 
     /**
-     * Cria (ou recupera) a linha da nota para um pagamento.
+     * Cria (ou recupera) a linha da nota para um faturável.
      *
-     * É idempotente: chamadas repetidas para o mesmo pagamento devolvem sempre
+     * É idempotente: chamadas repetidas para o mesmo faturável devolvem sempre
      * a mesma nota, o que protege contra o webhook do gateway ser reentregue.
      */
-    public function prepararNota(Pagamento $pagamento): NotaFiscal
+    public function prepararNota(Model&Faturavel $faturavel): NotaFiscal
     {
-        $existente = NotaFiscal::query()->where('pagamento_id', $pagamento->id)->first();
+        $existente = NotaFiscal::query()
+            ->where('faturavel_type', $faturavel->getMorphClass())
+            ->where('faturavel_id', $faturavel->getKey())
+            ->first();
 
         if ($existente !== null) {
             return $existente;
         }
 
-        $motivo = $this->elegibilidade->motivoInelegibilidade($pagamento);
+        $motivo = $this->elegibilidade->motivoInelegibilidade($faturavel);
 
         // Registrar o caso inapto (em vez de simplesmente não fazer nada) é o
-        // que permite ao admin enxergar no painel por que um pagamento ficou
-        // sem documento fiscal.
+        // que permite enxergar depois por que um faturável ficou sem documento
+        // fiscal.
         if ($motivo !== null && ! $this->motivoIndicaNotaExistente($motivo)) {
-            return $this->registrarInapta($pagamento, $motivo);
+            return $this->registrarInapta($faturavel, $motivo);
         }
 
-        return DB::transaction(function () use ($pagamento): NotaFiscal {
+        return DB::transaction(function () use ($faturavel): NotaFiscal {
             return NotaFiscal::create([
-                'pagamento_id' => $pagamento->id,
-                'payable_type' => $pagamento->payable_type,
-                'payable_id' => $pagamento->payable_id,
-                'user_id' => $pagamento->assinante?->usuario_id,
-                ...$this->atributosDeEmissao($pagamento),
+                'faturavel_type' => $faturavel->getMorphClass(),
+                'faturavel_id' => $faturavel->getKey(),
+                ...$this->atributosDeEmissao($faturavel),
             ]);
         });
     }
@@ -69,11 +71,11 @@ class NfseEmissaoService
      * Emite manualmente uma nota INAPTA cujo impedimento já foi regularizado.
      *
      * Uma nota inapta é apenas um placeholder: não reservou número nem gerou
-     * DPS. Quando o admin corrige o que travou a emissão — tipicamente o CPF do
+     * DPS. Quando o que travou a emissão é corrigido — tipicamente o CPF do
      * tomador ausente ou inválido — reavaliamos a elegibilidade e, se agora o
-     * pagamento gera nota, convertemos o próprio registro em uma nota PENDENTE
+     * faturável gera nota, convertemos o próprio registro em uma nota PENDENTE
      * (reservando número e dados do tomador) e enviamos. Reusar a linha em vez
-     * de criar outra preserva o histórico e o id que o admin está vendo.
+     * de criar outra preserva o histórico e o id já visível ao operador.
      */
     public function emitirInapta(NotaFiscal $nota): NotaFiscal
     {
@@ -83,13 +85,13 @@ class NfseEmissaoService
             );
         }
 
-        $pagamento = $nota->pagamento;
+        $faturavel = $this->faturavelDa($nota);
 
-        if ($pagamento === null) {
-            throw new NfseException("Nota {$nota->id} não tem pagamento associado.");
+        if ($faturavel === null) {
+            throw new NfseException("Nota {$nota->id} não tem faturável associado.");
         }
 
-        $motivo = $this->elegibilidade->motivoInelegibilidade($pagamento, $nota);
+        $motivo = $this->elegibilidade->motivoInelegibilidade($faturavel, $nota);
 
         if ($motivo !== null) {
             // Ainda inapta: atualiza o motivo visível no painel e interrompe.
@@ -98,9 +100,9 @@ class NfseEmissaoService
             throw new NfseException($motivo);
         }
 
-        $nota = DB::transaction(function () use ($nota, $pagamento): NotaFiscal {
+        $nota = DB::transaction(function () use ($nota, $faturavel): NotaFiscal {
             $nota->forceFill([
-                ...$this->atributosDeEmissao($pagamento),
+                ...$this->atributosDeEmissao($faturavel),
                 'erro_mensagem' => null,
                 'erros' => null,
             ])->save();
@@ -113,17 +115,17 @@ class NfseEmissaoService
 
     /**
      * Atributos fiscais de uma nota pronta para envio: número reservado, DPS id,
-     * código de tributação, competência e tomador congelados do pagamento.
+     * código de tributação, competência e tomador congelados do faturável.
      *
      * @return array<string, mixed>
      */
-    private function atributosDeEmissao(Pagamento $pagamento): array
+    private function atributosDeEmissao(Model&Faturavel $faturavel): array
     {
         $ambiente = $this->gateway->ambiente();
         $serie = (string) config('nfse.emissao.serie');
         $numero = $this->sequencia->proximoNumero($ambiente, $serie);
 
-        $tomador = $this->resolverTomador($pagamento);
+        $tomador = $this->resolverTomador($faturavel);
 
         return [
             'ambiente' => $ambiente,
@@ -137,9 +139,14 @@ class NfseEmissaoService
                 $numero,
             ),
             'status' => NotaFiscal::STATUS_PENDENTE,
-            'c_trib_nac' => $this->elegibilidade->codigoServico($pagamento),
-            'valor_servico' => (int) $pagamento->valor,
-            'competencia' => $this->dataCompetencia($pagamento),
+            'c_trib_nac' => $this->elegibilidade->codigoServico($faturavel),
+            // A descrição é congelada aqui porque a DPS é remontada a cada
+            // tentativa de envio: buscá-la no faturável na hora faria uma
+            // reemissão sair com texto diferente do documento original.
+            'descricao_servico' => $faturavel->nfseDescricaoServico(),
+            'referencia_externa' => $faturavel->nfseReferenciaExterna(),
+            'valor_servico' => $faturavel->nfseValorEmCentavos(),
+            'competencia' => $this->dataCompetencia($faturavel),
             'tomador_documento' => $tomador['numero'],
             'tomador_tipo_doc' => $tomador['tipo'],
             'tomador_nome' => $tomador['nome'],
@@ -304,9 +311,11 @@ class NfseEmissaoService
         // reabrir a nota para envio é o que faz uma correção de bug — como a do
         // E0015 — surtir efeito ao reemitir, sem exigir edição manual no banco.
         if ($nota->status === NotaFiscal::STATUS_REJEITADA) {
+            $faturavel = $this->faturavelDa($nota);
+
             $nota->forceFill([
-                'competencia' => $nota->pagamento !== null
-                    ? $this->dataCompetencia($nota->pagamento)
+                'competencia' => $faturavel !== null
+                    ? $this->dataCompetencia($faturavel)
                     : $nota->competencia,
                 'status' => NotaFiscal::STATUS_PENDENTE,
                 'erro_mensagem' => null,
@@ -377,7 +386,8 @@ class NfseEmissaoService
 
         Log::info('NFS-e autorizada', [
             'nota_id' => $nota->id,
-            'pagamento_id' => $nota->pagamento_id,
+            'faturavel_type' => $nota->faturavel_type,
+            'faturavel_id' => $nota->faturavel_id,
             'chave_acesso' => $nota->chave_acesso,
         ]);
 
@@ -401,7 +411,8 @@ class NfseEmissaoService
 
         Log::error('NFS-e rejeitada pela Sefin Nacional', [
             'nota_id' => $nota->id,
-            'pagamento_id' => $nota->pagamento_id,
+            'faturavel_type' => $nota->faturavel_type,
+            'faturavel_id' => $nota->faturavel_id,
             'http' => $resposta->status(),
             'erros' => $erros,
         ]);
@@ -418,36 +429,39 @@ class NfseEmissaoService
 
         Log::error('NFS-e: falha técnica no envio da DPS', [
             'nota_id' => $nota->id,
-            'pagamento_id' => $nota->pagamento_id,
+            'faturavel_type' => $nota->faturavel_type,
+            'faturavel_id' => $nota->faturavel_id,
             'erro' => $mensagem,
         ]);
 
         throw new NfseException($mensagem);
     }
 
-    private function registrarInapta(Pagamento $pagamento, string $motivo): NotaFiscal
+    private function registrarInapta(Model&Faturavel $faturavel, string $motivo): NotaFiscal
     {
-        Log::info('NFS-e: pagamento inelegível para emissão', [
-            'pagamento_id' => $pagamento->id,
+        Log::info('NFS-e: faturável inelegível para emissão', [
+            'faturavel_type' => $faturavel->getMorphClass(),
+            'faturavel_id' => $faturavel->getKey(),
             'motivo' => $motivo,
         ]);
 
         return NotaFiscal::create([
-            'pagamento_id' => $pagamento->id,
-            'payable_type' => $pagamento->payable_type,
-            'payable_id' => $pagamento->payable_id,
-            'user_id' => $pagamento->assinante?->usuario_id,
+            'faturavel_type' => $faturavel->getMorphClass(),
+            'faturavel_id' => $faturavel->getKey(),
             'ambiente' => $this->gateway->ambiente(),
             'serie' => (string) config('nfse.emissao.serie'),
-            // Sem número reservado: um documento inapto não consome sequência.
-            // Negativo e único por pagamento para não colidir com o unique
-            // (ambiente, serie, n_dps) — números de DPS reais são sempre > 0.
-            'n_dps' => -$pagamento->id,
-            'dps_id' => 'INAPTA-'.$pagamento->id,
+            // Sem número nem identificador de DPS: um documento inapto não
+            // consome sequência e não chega a existir como declaração. As duas
+            // colunas são únicas mas aceitam nulo, e é o unique
+            // (faturavel_type, faturavel_id) que impede duplicidade aqui.
+            'n_dps' => null,
+            'dps_id' => null,
             'status' => NotaFiscal::STATUS_INAPTA,
-            'c_trib_nac' => $this->elegibilidade->codigoServico($pagamento) ?? '',
-            'valor_servico' => max(0, (int) $pagamento->valor),
-            'competencia' => $this->dataCompetencia($pagamento),
+            'c_trib_nac' => $this->elegibilidade->codigoServico($faturavel) ?? '',
+            'descricao_servico' => $faturavel->nfseDescricaoServico(),
+            'referencia_externa' => $faturavel->nfseReferenciaExterna(),
+            'valor_servico' => max(0, $faturavel->nfseValorEmCentavos()),
+            'competencia' => $this->dataCompetencia($faturavel),
             'erro_mensagem' => $motivo,
         ]);
     }
@@ -462,44 +476,61 @@ class NfseEmissaoService
      *
      * @return array{numero: ?string, tipo: ?string, nome: ?string, email: ?string}
      */
-    private function resolverTomador(Pagamento $pagamento): array
+    private function resolverTomador(Model&Faturavel $faturavel): array
     {
-        $usuario = $pagamento->assinante?->user;
+        $tomador = $faturavel->nfseTomador();
 
-        if ($usuario === null) {
+        if ($tomador === null) {
             return ['numero' => null, 'tipo' => null, 'nome' => null, 'email' => null];
         }
 
-        $documento = ValidadorDocumento::identificar($usuario->detail?->cpf);
+        $documento = ValidadorDocumento::identificar($tomador->nfseDocumento());
 
-        if ($documento === null && filled($usuario->detail?->cpf)) {
+        if ($documento === null && filled($tomador->nfseDocumento())) {
             Log::warning('NFS-e: documento do tomador inválido, emitindo sem identificação', [
-                'pagamento_id' => $pagamento->id,
-                'user_id' => $usuario->id,
+                'faturavel_type' => $faturavel->getMorphClass(),
+                'faturavel_id' => $faturavel->getKey(),
             ]);
         }
 
         return [
             'numero' => $documento['numero'] ?? null,
             'tipo' => $documento['tipo'] ?? null,
-            'nome' => $documento !== null ? $usuario->name : null,
-            'email' => $documento !== null ? $usuario->email : null,
+            'nome' => $documento !== null ? $tomador->nfseNome() : null,
+            'email' => $documento !== null ? $tomador->nfseEmail() : null,
         ];
     }
 
     /**
      * Data de competência no mesmo fuso em que o dhEmi é escrito na DPS.
      *
-     * O dhEmi é renderizado em America/Bahia (XmlNfseBuilder::TIMEZONE); calcular
-     * a competência a partir da data em UTC faria um pagamento feito entre 00:00
-     * e 03:00 UTC cair um dia à frente da emissão em Salvador, resultando na
-     * rejeição E0015 (competência posterior ao dhEmi).
+     * O dhEmi é renderizado no fuso de XmlNfseBuilder::timezone(); calcular a
+     * competência a partir da data em UTC faria um fato gerador ocorrido de
+     * madrugada cair um dia à frente da emissão local, resultando na rejeição
+     * E0015 (competência posterior ao dhEmi).
      */
-    private function dataCompetencia(Pagamento $pagamento): string
+    private function dataCompetencia(Model&Faturavel $faturavel): string
     {
-        return ($pagamento->created_at ?? now())
-            ->setTimezone(XmlNfseBuilder::TIMEZONE)
+        return $faturavel->nfseCompetencia()
+            ->setTimezone(XmlNfseBuilder::timezone())
             ->toDateString();
+    }
+
+    /**
+     * O faturável por trás da nota, quando ele ainda existe e continua
+     * implementando o contrato.
+     *
+     * Devolve null em vez de estourar: um model removido do host, ou que deixou
+     * de implementar Faturavel, não pode impedir a nota já emitida de ser
+     * consultada, baixada ou cancelada.
+     */
+    private function faturavelDa(NotaFiscal $nota): (Model&Faturavel)|null
+    {
+        $faturavel = $nota->faturavel;
+
+        return $faturavel instanceof Faturavel && $faturavel instanceof Model
+            ? $faturavel
+            : null;
     }
 
     private function extrairXmlNfse(Response $resposta): ?string
@@ -539,6 +570,6 @@ class NfseEmissaoService
 
     private function motivoIndicaNotaExistente(string $motivo): bool
     {
-        return str_contains($motivo, 'Já existe nota fiscal');
+        return str_contains($motivo, NfseElegibilidadeService::MOTIVO_NOTA_EXISTENTE);
     }
 }

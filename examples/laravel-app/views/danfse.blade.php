@@ -191,11 +191,24 @@
                 informando a chave de acesso acima.
             </div>
         </td>
-        @if ($qrCode)
+        {{--
+            O QR Code é gerado pelo host, a partir de $urlConsulta. Com
+            chillerlan/php-qrcode e dompdf, o data-URI PNG evita requisição de
+            rede na renderização (o dompdf roda com acesso remoto desabilitado)
+            e sai bem menor que o SVG, que viraria milhares de retângulos:
+
+                $qrCode = (new QRCode(new QROptions([
+                    'outputInterface' => QRGdImagePNG::class,
+                    'outputBase64'    => true,
+                    'scale'           => 5,
+                    'quietzoneSize'   => 2,
+                ])))->render($urlConsulta);
+        --}}
+        @isset($qrCode)
             <td class="qr-celula">
                 <img src="{{ $qrCode }}" alt="QR Code da NFS-e">
             </td>
-        @endif
+        @endisset
     </tr>
 </table>
 

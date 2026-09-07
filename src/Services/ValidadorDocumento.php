@@ -1,6 +1,6 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
 /**
  * Confere os dígitos verificadores de CPF e CNPJ.

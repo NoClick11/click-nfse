@@ -1,6 +1,6 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
 use Carbon\CarbonInterface;
 use DOMElement;
@@ -25,15 +25,27 @@ abstract class XmlNfseBuilder
     public const VERSAO_LEIAUTE = '1.01';
 
     /**
-     * O emitente fica em Salvador e o schema exige offset numérico explícito
-     * nos campos de data e hora — o sufixo "Z" é recusado por TSDateTimeUTC.
+     * Fuso usado quando o host não configura `nfse.timezone`.
      *
-     * É público para que a competência (dCompet) seja derivada no mesmo fuso do
-     * dhEmi; do contrário, um pagamento feito entre 00:00 e 03:00 UTC produz uma
-     * data de competência em UTC um dia à frente da data de emissão em Salvador,
-     * e a Sefin rejeita com E0015.
+     * O schema exige offset numérico explícito nos campos de data e hora — o
+     * sufixo "Z" é recusado por TSDateTimeUTC.
      */
-    public const TIMEZONE = 'America/Bahia';
+    public const TIMEZONE_PADRAO = 'America/Bahia';
+
+    /**
+     * Fuso em que dhEmi e dCompet são escritos.
+     *
+     * Os dois precisam sair do mesmo fuso: derivar a competência a partir da
+     * data em UTC faz um fato gerador ocorrido de madrugada cair um dia à
+     * frente da data de emissão local, e a Sefin rejeita com E0015. Por isso a
+     * competência (NfseEmissaoService) consulta este mesmo método.
+     */
+    public static function timezone(): string
+    {
+        $configurado = config('nfse.timezone');
+
+        return filled($configurado) ? (string) $configurado : self::TIMEZONE_PADRAO;
+    }
 
     protected function filho(DOMElement $pai, string $nome): DOMElement
     {
@@ -66,7 +78,7 @@ abstract class XmlNfseBuilder
 
         $instante = $momento->copy()->greaterThan($limite) ? $limite : $momento->copy();
 
-        return $instante->setTimezone(static::TIMEZONE)->format('Y-m-d\TH:i:sP');
+        return $instante->setTimezone(static::timezone())->format('Y-m-d\TH:i:sP');
     }
 
     protected function digitos(string $valor): string

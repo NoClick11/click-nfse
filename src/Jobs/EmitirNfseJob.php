@@ -1,12 +1,13 @@
 <?php
 
-namespace NfseNacional\Jobs;
+namespace ClickNfse\Jobs;
 
-use NfseNacional\Exceptions\NfseRejeicaoException;
-use NfseNacional\Models\NotaFiscal;
-use App\Models\Pagamento;
-use NfseNacional\Services\NfseEmissaoService;
+use ClickNfse\Contracts\Faturavel;
+use ClickNfse\Exceptions\NfseRejeicaoException;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\NfseEmissaoService;
 use Illuminate\Bus\Queueable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -16,10 +17,10 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Emite a NFS-e de um pagamento confirmado.
+ * Emite a NFS-e de um faturável confirmado.
  *
  * Roda na fila dedicada "nfse" para que uma indisponibilidade da Sefin não
- * atrase a entrega de planilhas e cursos, que ocupam a fila "high".
+ * atrase o restante do sistema.
  */
 class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
 {
@@ -35,17 +36,17 @@ class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
      */
     public $backoff = [60, 300, 900, 3600, 10800];
 
-    public function __construct(public Pagamento $pagamento)
+    public function __construct(public Model&Faturavel $faturavel)
     {
         $this->onQueue('nfse');
     }
 
     /**
-     * Impede que webhooks reentregues enfileirem o mesmo pagamento em paralelo.
+     * Impede que webhooks reentregues enfileirem o mesmo faturável em paralelo.
      */
     public function uniqueId(): string
     {
-        return 'nfse-emissao-'.$this->pagamento->id;
+        return 'nfse-emissao-'.$this->faturavel->getMorphClass().'-'.$this->faturavel->getKey();
     }
 
     public function uniqueFor(): int
@@ -55,7 +56,7 @@ class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(NfseEmissaoService $emissao): void
     {
-        $nota = $emissao->prepararNota($this->pagamento);
+        $nota = $emissao->prepararNota($this->faturavel);
 
         if ($nota->status === NotaFiscal::STATUS_INAPTA) {
             return;
@@ -71,7 +72,8 @@ class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
             // Rejeição é erro de negócio: repetir o envio produziria a mesma
             // resposta. A nota fica REJEITADA no painel para correção manual.
             Log::error('NFS-e: emissão rejeitada, sem nova tentativa automática', [
-                'pagamento_id' => $this->pagamento->id,
+                'faturavel_type' => $this->faturavel->getMorphClass(),
+                'faturavel_id' => $this->faturavel->getKey(),
                 'nota_id' => $nota->id,
                 'erros' => $e->erros,
             ]);
@@ -84,7 +86,8 @@ class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
     public function failed(Throwable $e): void
     {
         Log::error('NFS-e: emissão falhou após todas as tentativas', [
-            'pagamento_id' => $this->pagamento->id,
+            'faturavel_type' => $this->faturavel->getMorphClass(),
+            'faturavel_id' => $this->faturavel->getKey(),
             'erro' => $e->getMessage(),
         ]);
     }

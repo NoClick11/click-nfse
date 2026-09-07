@@ -1,6 +1,6 @@
 <?php
 
-namespace NfseNacional\Exceptions;
+namespace ClickNfse\Exceptions;
 
 use RuntimeException;
 

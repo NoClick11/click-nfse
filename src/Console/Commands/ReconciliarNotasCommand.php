@@ -1,19 +1,19 @@
 <?php
 
-namespace NfseNacional\Console\Commands;
+namespace ClickNfse\Console\Commands;
 
-use NfseNacional\Models\NotaFiscal;
-use NfseNacional\Services\NfseEmissaoService;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\NfseEmissaoService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-#[Signature('nfse:reconciliar {--minutos=15 : Idade mínima, em minutos, para considerar a nota travada}')]
-#[Description('Consulta na Sefin o desfecho de notas que ficaram travadas em processamento')]
 class ReconciliarNotasCommand extends Command
 {
+    protected $signature = 'nfse:reconciliar {--minutos=15 : Idade mínima, em minutos, para considerar a nota travada}';
+
+    protected $description = 'Consulta na Sefin o desfecho de notas que ficaram travadas em processamento';
+
     /**
      * Rede de segurança para notas cujo envio foi feito mas o resultado não
      * chegou a ser gravado — por queda do worker entre o POST e o save, por

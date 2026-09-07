@@ -2,10 +2,12 @@
 
 namespace App\Http\Resources\Api\V1\Admin;
 
-use NfseNacional\Models\NotaFiscal;
+use ClickNfse\Models\NotaFiscal;
 use Illuminate\Http\Request;
 
 /**
+ * EXEMPLO de integração — não faz parte do pacote.
+ *
  * Detalhe da nota, com os dados que só interessam na inspeção individual.
  *
  * @mixin NotaFiscal
@@ -29,16 +31,10 @@ class NotaFiscalDetalheResource extends NotaFiscalResource
                 'motivo' => $this->cancelamento_motivo,
                 'erros' => $this->cancelamento_erros,
             ],
-            'pagamento' => [
-                'id' => $this->pagamento_id,
-                'reference_id' => $this->pagamento?->reference_id,
-                'metodo' => $this->pagamento?->metodo,
-                'estornado' => (bool) $this->pagamento?->estornado,
-            ],
-            'usuario' => [
-                'id' => $this->user_id,
-                'nome' => $this->user?->name,
-                'email' => $this->user?->email,
+            'faturavel' => [
+                'type' => $this->faturavel_type,
+                'id' => $this->faturavel_id,
+                'referencia_externa' => $this->referencia_externa,
             ],
             'tomador_email' => $this->tomador_email,
             'updated_at' => $this->updated_at?->toIso8601String(),

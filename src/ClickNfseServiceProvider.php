@@ -1,15 +1,15 @@
 <?php
 
-namespace NfseNacional;
+namespace ClickNfse;
 
 use Illuminate\Support\ServiceProvider;
-use NfseNacional\Console\Commands\AcompanharAnalisesCommand;
-use NfseNacional\Console\Commands\ReconciliarNotasCommand;
-use NfseNacional\Console\Commands\VerificarCertificadoCommand;
-use NfseNacional\Gateways\NfseNacionalGateway;
-use NfseNacional\Services\CertificadoService;
+use ClickNfse\Console\Commands\AcompanharAnalisesCommand;
+use ClickNfse\Console\Commands\ReconciliarNotasCommand;
+use ClickNfse\Console\Commands\VerificarCertificadoCommand;
+use ClickNfse\Gateways\NfseNacionalGateway;
+use ClickNfse\Services\CertificadoService;
 
-class NfseNacionalServiceProvider extends ServiceProvider
+class ClickNfseServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
@@ -25,8 +25,6 @@ class NfseNacionalServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->loadViewsFrom(__DIR__.'/../resources/views', 'nfse');
-
         if ($this->app->runningInConsole()) {
             $this->publishes([
                 __DIR__.'/../config/nfse.php' => config_path('nfse.php'),
@@ -35,12 +33,6 @@ class NfseNacionalServiceProvider extends ServiceProvider
             $this->publishesMigrations([
                 __DIR__.'/../database/migrations' => database_path('migrations'),
             ], 'nfse-migrations');
-
-            // Publicar a view permite ao host ajustar o leiaute do DANFSe sem
-            // manter um fork da lib.
-            $this->publishes([
-                __DIR__.'/../resources/views' => resource_path('views/vendor/nfse'),
-            ], 'nfse-views');
 
             $this->commands([
                 AcompanharAnalisesCommand::class,

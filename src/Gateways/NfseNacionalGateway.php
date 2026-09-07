@@ -1,8 +1,8 @@
 <?php
 
-namespace NfseNacional\Gateways;
+namespace ClickNfse\Gateways;
 
-use NfseNacional\Services\CertificadoService;
+use ClickNfse\Services\CertificadoService;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
  *
  * Cuida apenas do transporte: autenticação mútua TLS, URLs por ambiente e
  * serialização JSON. A montagem e a leitura dos documentos XML ficam nos
- * serviços de NfseNacional\Services.
+ * serviços de ClickNfse\Services.
  *
  * Todas as chamadas exigem certificado ICP-Brasil A1 ou A3 com a extensão
  * "Autenticação Cliente"; sem ele o servidor recusa ainda no handshake TLS.

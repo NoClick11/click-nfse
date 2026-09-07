@@ -1,39 +1,30 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Models\NotaFiscal;
-use Barryvdh\DomPDF\Facade\Pdf;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Models\NotaFiscal;
 use Carbon\CarbonImmutable;
-use chillerlan\QRCode\Output\QRGdImagePNG;
-use chillerlan\QRCode\QRCode;
-use chillerlan\QRCode\QROptions;
 use SimpleXMLElement;
 
 /**
- * Gera o DANFSe — a representação em PDF da NFS-e.
+ * Extrai do XML autorizado os dados do DANFSe — a representação impressa da
+ * NFS-e.
  *
  * A API central que produzia este PDF foi descontinuada, então cada sistema
- * emissor precisa montá-lo localmente seguindo o leiaute da Nota Técnica
- * 008/2026.
+ * emissor precisa montá-lo seguindo o leiaute da Nota Técnica 008/2026.
  *
- * O documento fiscal com valor legal é o XML autorizado; este PDF é apenas
- * uma representação e por isso é gerado sob demanda, nunca armazenado — se o
- * leiaute mudar, basta reemitir a partir do mesmo XML.
+ * A lib entrega os dados já achatados e formatados; a renderização fica com o
+ * host, que escolhe o próprio motor de PDF e o próprio visual. Há uma view
+ * Blade de referência, pronta para dompdf, em `examples/`.
+ *
+ * O documento fiscal com valor legal é o XML autorizado; o PDF é apenas uma
+ * representação, e por isso deve ser gerado sob demanda e nunca armazenado —
+ * se o leiaute mudar, basta renderizar de novo a partir do mesmo XML.
  */
 class DanfseService
 {
     private const NAMESPACE_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
-
-    /**
-     * @return \Barryvdh\DomPDF\PDF
-     */
-    public function gerar(NotaFiscal $nota)
-    {
-        return Pdf::loadView('nfse::danfse', $this->dadosParaView($nota))
-            ->setPaper('a4', 'portrait');
-    }
 
     public function nomeArquivo(NotaFiscal $nota): string
     {
@@ -41,7 +32,7 @@ class DanfseService
     }
 
     /**
-     * Achata o XML autorizado no conjunto de dados que a view consome.
+     * Achata o XML autorizado no conjunto de dados que a impressão consome.
      *
      * Todos os acessos são tolerantes a campo ausente: o leiaute tem muitos
      * grupos opcionais, e um DANFSe incompleto é melhor do que um erro na cara
@@ -68,7 +59,8 @@ class DanfseService
 
             'chaveAcesso' => $nota->chave_acesso,
             'chaveFormatada' => $this->formatarChave((string) $nota->chave_acesso),
-            'qrCode' => $this->qrCode((string) $nota->chave_acesso, (int) $nota->ambiente),
+            // Conteúdo que o QR Code deve carregar. Gerar a imagem é do host:
+            // a escolha entre PNG, SVG e escala depende do motor de PDF usado.
             'urlConsulta' => $this->urlConsulta((string) $nota->chave_acesso, (int) $nota->ambiente),
 
             'numero' => $this->texto($inf?->nNFSe),
@@ -195,33 +187,6 @@ class DanfseService
     private function contato(?string $email, ?string $fone): ?string
     {
         return collect([$email, $this->telefone($fone)])->filter()->implode(' - ') ?: null;
-    }
-
-    /**
-     * QR Code em data-URI PNG.
-     *
-     * O dompdf renderiza tanto SVG (como vetor) quanto PNG, mas o SVG do QR
-     * vira alguns milhares de retângulos e engorda o PDF final em cerca de
-     * 20 KB. Como o código só precisa ser legível por leitor óptico, o raster
-     * em escala 5 cumpre o papel com arquivo bem menor.
-     *
-     * O data-URI evita qualquer requisição de rede na renderização, necessário
-     * porque o dompdf roda com acesso remoto desabilitado.
-     */
-    private function qrCode(string $chave, int $ambiente): ?string
-    {
-        if (blank($chave)) {
-            return null;
-        }
-
-        $qr = new QRCode(new QROptions([
-            'outputInterface' => QRGdImagePNG::class,
-            'outputBase64' => true,
-            'scale' => 5,
-            'quietzoneSize' => 2,
-        ]));
-
-        return $qr->render($this->urlConsulta($chave, $ambiente));
     }
 
     /**

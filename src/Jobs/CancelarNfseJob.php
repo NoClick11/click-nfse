@@ -1,10 +1,10 @@
 <?php
 
-namespace NfseNacional\Jobs;
+namespace ClickNfse\Jobs;
 
-use NfseNacional\Exceptions\NfseRejeicaoException;
-use NfseNacional\Models\NotaFiscal;
-use NfseNacional\Services\NfseCancelamentoService;
+use ClickNfse\Exceptions\NfseRejeicaoException;
+use ClickNfse\Models\NotaFiscal;
+use ClickNfse\Services\NfseCancelamentoService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;

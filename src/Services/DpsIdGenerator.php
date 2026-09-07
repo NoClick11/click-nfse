@@ -1,8 +1,8 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
-use NfseNacional\Exceptions\NfseException;
+use ClickNfse\Exceptions\NfseException;
 
 /**
  * Monta os identificadores da DPS e dos eventos de NFS-e.

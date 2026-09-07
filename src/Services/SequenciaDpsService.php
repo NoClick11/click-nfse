@@ -1,6 +1,6 @@
 <?php
 
-namespace NfseNacional\Services;
+namespace ClickNfse\Services;
 
 use Illuminate\Support\Facades\DB;
 

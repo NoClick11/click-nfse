@@ -1,18 +1,18 @@
 <?php
 
-namespace NfseNacional\Console\Commands;
+namespace ClickNfse\Console\Commands;
 
-use NfseNacional\Exceptions\NfseException;
-use NfseNacional\Services\CertificadoService;
-use Illuminate\Console\Attributes\Description;
-use Illuminate\Console\Attributes\Signature;
+use ClickNfse\Exceptions\NfseException;
+use ClickNfse\Services\CertificadoService;
 use Illuminate\Console\Command;
 use Throwable;
 
-#[Signature('nfse:verificar-certificado {--json : Devolve o resultado em JSON}')]
-#[Description('Verifica se o certificado A1 da NFS-e está legível, válido e compatível com o emitente configurado')]
 class VerificarCertificadoCommand extends Command
 {
+    protected $signature = 'nfse:verificar-certificado {--json : Devolve o resultado em JSON}';
+
+    protected $description = 'Verifica se o certificado A1 da NFS-e está legível, válido e compatível com o emitente configurado';
+
     public function handle(CertificadoService $certificado): int
     {
         try {
