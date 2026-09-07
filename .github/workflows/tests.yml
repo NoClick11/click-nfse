@@ -1,0 +1,105 @@
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Permite que o workflow de release reaproveite esta matriz inteira em vez
+  # de manter uma cópia que sairia de sincronia.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: PHP ${{ matrix.php }} · Laravel ${{ matrix.laravel }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+        laravel: ['12.*', '13.*']
+        exclude:
+          # Laravel 13 exige PHP 8.3+.
+          - php: '8.2'
+            laravel: '13.*'
+        include:
+          - laravel: '12.*'
+            testbench: '^10.0'
+          - laravel: '13.*'
+            testbench: '^11.0'
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Preparar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          # As mesmas extensões declaradas no composer.json, mais pdo_sqlite
+          # para o banco em memória dos testes.
+          extensions: dom, json, libxml, mbstring, openssl, pdo_sqlite, simplexml, sqlite3, zlib
+          coverage: none
+
+      - name: Cache das dependências
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ matrix.php }}-${{ matrix.laravel }}-${{ hashFiles('composer.json') }}
+          restore-keys: composer-${{ matrix.php }}-${{ matrix.laravel }}-
+
+      - name: Instalar dependências
+        run: |
+          composer require --dev --no-interaction --no-update \
+            "laravel/framework:${{ matrix.laravel }}" \
+            "orchestra/testbench:${{ matrix.testbench }}"
+          composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Rodar a suíte
+        run: vendor/bin/phpunit
+
+  estilo:
+    name: Estilo e metadados
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Preparar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, json, libxml, mbstring, openssl, simplexml, zlib
+          coverage: none
+
+      - name: Instalar dependências
+        run: composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Conferir o composer.json
+        run: composer validate --strict
+
+      - name: Conferir o estilo
+        run: vendor/bin/pint --test
+
+  # Um único check com nome estável para exigir na proteção do branch.
+  # A matriz gera um check por combinação ("PHP 8.3 · Laravel 13.*"), e exigir
+  # cada um deles quebraria toda vez que a matriz mudasse.
+  tudo-verde:
+    name: Tudo verde
+    runs-on: ubuntu-latest
+    needs: [testes, estilo]
+    if: always()
+
+    steps:
+      - name: Conferir o resultado dos jobs anteriores
+        run: |
+          echo "testes: ${{ needs.testes.result }}"
+          echo "estilo: ${{ needs.estilo.result }}"
+          test "${{ needs.testes.result }}" = "success" \
+            && test "${{ needs.estilo.result }}" = "success"

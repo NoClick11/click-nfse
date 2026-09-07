@@ -1,0 +1,99 @@
+name: release
+
+# Publicar é criar a tag. O Packagist não recebe upload: ele lê as tags deste
+# repositório. Por isso a suíte roda ANTES da Release existir — depois que a
+# versão fica instalável, tirá-la do ar não desfaz quem já instalou.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  # Reaproveita a matriz completa de .github/workflows/tests.yml
+  # (PHP 8.2/8.3/8.4 × Laravel 12/13, mais estilo e composer validate).
+  testes:
+    uses: ./.github/workflows/tests.yml
+
+  publicar:
+    name: Publicar a release
+    runs-on: ubuntu-latest
+    needs: testes
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Histórico completo: a conferência do branch e as notas geradas
+          # dependem dele.
+          fetch-depth: 0
+
+      - name: Conferir o formato da tag
+        run: |
+          if ! printf '%s' "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' fora do padrão vMAJOR.MINOR.PATCH[-pre]."
+            exit 1
+          fi
+
+      - name: Conferir que a tag aponta para a main
+        run: |
+          # Sem isto, uma tag criada num branch de trabalho viraria versão
+          # instalável para terceiros.
+          if ! git branch --remote --contains "${GITHUB_SHA}" | grep -qE '^\s*origin/main$'; then
+            echo "::error::A tag ${GITHUB_REF_NAME} não está contida na main."
+            exit 1
+          fi
+
+      - name: Preparar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: dom, json, libxml, mbstring, openssl, simplexml, zlib
+          coverage: none
+
+      - name: Conferir se o pacote instala do zero
+        run: |
+          # A suíte roda com as dependências de desenvolvimento; isto confere o
+          # que o consumidor realmente recebe, na versão mínima suportada.
+          composer validate --strict --no-check-lock
+          composer update --prefer-dist --prefer-lowest --no-dev --no-interaction --no-progress
+          php -r 'require "vendor/autoload.php";
+            exit(class_exists(ClickNfse\ClickNfseServiceProvider::class)
+              && interface_exists(ClickNfse\Contracts\Faturavel::class) ? 0 : 1);'
+
+      - name: Criar a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Tag com hífen é pré-lançamento no semver (v0.2.0-rc.1).
+          case "${GITHUB_REF_NAME}" in
+            *-*) PRE=--prerelease ;;
+            *)   PRE= ;;
+          esac
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag \
+            ${PRE}
+
+      # Só necessário se você NÃO instalar a integração do Packagist no GitHub.
+      # Com a integração instalada, a sincronização é automática e este passo
+      # é ignorado por falta dos secrets.
+      - name: Avisar o Packagist
+        env:
+          PACKAGIST_USUARIO: ${{ secrets.PACKAGIST_USUARIO }}
+          PACKAGIST_TOKEN: ${{ secrets.PACKAGIST_TOKEN }}
+        if: ${{ github.repository_owner == 'NoClick11' }}
+        run: |
+          if [ -z "${PACKAGIST_TOKEN}" ]; then
+            echo "Sem PACKAGIST_TOKEN: presumindo que a integração do GitHub cuida da sincronização."
+            exit 0
+          fi
+
+          curl -sSf -XPOST \
+            -H 'content-type:application/json' \
+            "https://packagist.org/api/update-package?username=${PACKAGIST_USUARIO}&apiToken=${PACKAGIST_TOKEN}" \
+            -d '{"repository":{"url":"https://packagist.org/packages/noclick11/click-nfse"}}'
