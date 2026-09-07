@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">
+  <infNFSe Id="NFS29274082112223330001810000100000000000000712345678">
+    <xLocEmi>Salvador</xLocEmi>
+    <xLocPrestacao>Salvador</xLocPrestacao>
+    <nNFSe>123</nNFSe>
+    <cLocIncid>2927408</cLocIncid>
+    <xLocIncid>Salvador</xLocIncid>
+    <xTribNac>Analise e desenvolvimento de sistemas</xTribNac>
+    <verAplic>SEFIN-Nacional</verAplic>
+    <ambGer>1</ambGer>
+    <tpEmis>1</tpEmis>
+    <cStat>100</cStat>
+    <dhProc>2026-09-01T10:05:00-03:00</dhProc>
+    <nDFSe>456</nDFSe>
+    <emit>
+      <CNPJ>11222333000181</CNPJ>
+      <IM>987654</IM>
+      <xNome>Empresa de Teste LTDA</xNome>
+      <enderNac>
+        <xLgr>Avenida Tancredo Neves</xLgr>
+        <nro>1000</nro>
+        <xCpl>Sala 101</xCpl>
+        <xBairro>Caminho das Arvores</xBairro>
+        <cMun>2927408</cMun>
+        <UF>BA</UF>
+        <CEP>41820021</CEP>
+      </enderNac>
+      <fone>7133334444</fone>
+      <email>fiscal@exemplo.test</email>
+    </emit>
+    <valores>
+      <vBC>250.00</vBC>
+      <pAliqAplic>2.00</pAliqAplic>
+      <vISSQN>5.00</vISSQN>
+      <vTotalRet>0.00</vTotalRet>
+      <vLiq>250.00</vLiq>
+    </valores>
+    <xOutInf>Documento emitido por ME ou EPP optante pelo Simples Nacional.</xOutInf>
+    <DPS versao="1.01">
+      <infDPS Id="DPS292740821122233300018100001000000000000007">
+        <tpAmb>1</tpAmb>
+        <dhEmi>2026-09-01T10:00:00-03:00</dhEmi>
+        <verAplic>click-nfse-testes</verAplic>
+        <serie>00001</serie>
+        <nDPS>7</nDPS>
+        <dCompet>2026-09-01</dCompet>
+        <tpEmit>1</tpEmit>
+        <cLocEmi>2927408</cLocEmi>
+        <prest>
+          <CNPJ>11222333000181</CNPJ>
+          <xNome>Empresa de Teste LTDA</xNome>
+        </prest>
+        <toma>
+          <CPF>52998224725</CPF>
+          <xNome>Cliente de Teste</xNome>
+          <end>
+            <endNac>
+              <cMun>2927408</cMun>
+              <CEP>41820021</CEP>
+            </endNac>
+            <xLgr>Rua das Flores</xLgr>
+            <nro>25</nro>
+            <xBairro>Centro</xBairro>
+          </end>
+          <fone>71988887777</fone>
+          <email>cliente@exemplo.test</email>
+        </toma>
+        <serv>
+          <locPrest>
+            <cLocPrestacao>2927408</cLocPrestacao>
+          </locPrest>
+          <cServ>
+            <cTribNac>010301</cTribNac>
+            <xDescServ>Consultoria em tecnologia da informacao</xDescServ>
+            <cIntContrib>CHARABC123</cIntContrib>
+          </cServ>
+        </serv>
+        <valores>
+          <vServPrest>
+            <vServ>250.00</vServ>
+          </vServPrest>
+          <trib>
+            <tribMun>
+              <tribISSQN>1</tribISSQN>
+              <tpRetISSQN>1</tpRetISSQN>
+            </tribMun>
+            <totTrib>
+              <pTotTribSN>6.00</pTotTribSN>
+            </totTrib>
+          </trib>
+        </valores>
+      </infDPS>
+    </DPS>
+  </infNFSe>
+</NFSe>
