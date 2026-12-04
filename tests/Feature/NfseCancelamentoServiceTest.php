@@ -2,27 +2,23 @@
 
 namespace ClickNfse\Tests\Feature;
 
-use ClickNfse\Gateways\NfseNacionalGateway;
 use ClickNfse\Jobs\AcompanharAnaliseFiscalNfseJob;
 use ClickNfse\Models\NotaFiscal;
-use ClickNfse\Services\CertificadoService;
-use ClickNfse\Services\EventoXmlBuilder;
 use ClickNfse\Services\GzipBase64Codec;
 use ClickNfse\Services\NfseCancelamentoService;
-use ClickNfse\Services\XmlDSigSigner;
 use ClickNfse\Tests\Fixtures\CertificadoDeTeste;
 use ClickNfse\Tests\Fixtures\CertificadoIndisponivel;
 use ClickNfse\Tests\TestCase;
 use ClickNfse\Tests\UsaBancoDeTeste;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * Cobre o que a Sefin devolve depois de aceitar um evento: o identificador do
- * registro e o número sequencial que ela mesma atribuiu — nenhum dos dois
- * viaja no pedido que enviamos.
+ * Cobre o que a Sefin devolve depois de aceitar um evento. O identificador do
+ * registro é guardado para auditoria; o número sequencial que endereça a
+ * consulta posterior continua 1, como no sistema em produção de onde a lib saiu.
  */
 class NfseCancelamentoServiceTest extends TestCase
 {
@@ -47,13 +43,10 @@ class NfseCancelamentoServiceTest extends TestCase
             $this->markTestSkipped($e->getMessage());
         }
 
-        $certificado = new CertificadoService($pfx, CertificadoDeTeste::SENHA);
+        config()->set('nfse.certificado.path', $pfx);
+        config()->set('nfse.certificado.senha', CertificadoDeTeste::SENHA);
 
-        $this->cancelamento = new NfseCancelamentoService(
-            new NfseNacionalGateway($certificado),
-            new EventoXmlBuilder,
-            new XmlDSigSigner($certificado),
-        );
+        $this->cancelamento = $this->app->make(NfseCancelamentoService::class);
     }
 
     protected function tearDown(): void
@@ -172,44 +165,38 @@ class NfseCancelamentoServiceTest extends TestCase
     }
 
     #[Test]
-    public function adota_o_sequencial_atribuido_pela_sefin_em_vez_de_presumir_um(): void
+    public function mantem_o_sequencial_um_mesmo_que_a_sefin_devolva_outro(): void
     {
-        // É o que endereça o evento na consulta posterior. Presumir 1 só vale
-        // enquanto houver um único evento daquele tipo na nota.
+        // Como no sistema de origem: o número que endereça a consulta posterior
+        // não é trocado pelo nSeqEvento devolvido.
         Http::fake([
             '*/eventos' => Http::response($this->respostaDeEvento(NotaFiscal::EVENTO_CANCELAMENTO, 2)),
         ]);
 
         $nota = $this->cancelamento->cancelar($this->nota(), '2', 'Servico nao prestado ao cliente');
 
-        $this->assertSame(2, $nota->cancelamento_n_ped);
+        $this->assertSame(NotaFiscal::STATUS_CANCELADA, $nota->status);
+        $this->assertSame(1, $nota->cancelamento_n_ped);
     }
 
     #[Test]
-    public function avisa_quando_o_identificador_devolvido_nao_corresponde_a_nota(): void
+    public function consulta_o_resultado_da_analise_fiscal_no_sequencial_um(): void
     {
-        // Divergência aqui indica resposta associada a outro documento — é
-        // problema de diagnóstico, não motivo para desfazer o cancelamento.
-        Log::spy();
-
-        $outraChave = str_repeat('9', 50);
-
         Http::fake([
-            '*/eventos' => Http::response($this->respostaDeEvento(
-                NotaFiscal::EVENTO_CANCELAMENTO,
-                1,
-                id: 'EVT'.$outraChave.NotaFiscal::EVENTO_CANCELAMENTO.'001',
-            )),
+            '*/eventos/105104/*' => Http::response([], 404),
+            '*/eventos/105105/*' => Http::response([], 404),
         ]);
 
-        $nota = $this->cancelamento->cancelar($this->nota(), '2', 'Servico nao prestado ao cliente');
+        $nota = $this->nota([
+            'cancelamento_status' => NotaFiscal::CANC_ANALISE_SOLICITADA,
+            'cancelamento_tipo_evento' => NotaFiscal::EVENTO_SOLICITACAO_ANALISE_FISCAL,
+            'cancelamento_n_ped' => 1,
+        ]);
 
-        $this->assertSame(NotaFiscal::STATUS_CANCELADA, $nota->status);
-        $this->assertStringContainsString($outraChave, (string) $nota->cancelamento_evento_id);
+        $this->cancelamento->consultarResultadoAnalise($nota);
 
-        Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $mensagem) => str_contains($mensagem, 'difere do esperado'))
-            ->once();
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/nfse/'.self::CHAVE.'/eventos/105104/1'));
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/nfse/'.self::CHAVE.'/eventos/105105/1'));
     }
 
     #[Test]

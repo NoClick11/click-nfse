@@ -186,6 +186,30 @@ NFSE_SERIE=00001
 | `NFSE_EMITENTE_EMAIL`, `NFSE_EMITENTE_FONE` | Contato do prestador |
 | `NFSE_EMITENTE_LOGRADOURO`, `_NUMERO`, `_COMPLEMENTO`, `_BAIRRO`, `_CEP`, `_UF` | Endereço, usado na impressão |
 
+### Vários emitentes
+
+Num SaaS em que cada cliente emite com o próprio CNPJ e certificado, o
+emitente deixa de vir do config. Implemente `ClickNfse\Contracts\Emitente` no
+model do cadastro fiscal (mesmos formatos dos blocos `nfse.emitente` e
+`nfse.regime`, mais o certificado em bytes e a confirmação mensal do
+percentual do Simples) e registre um `ResolvedorDeEmitente`:
+
+```php
+$this->app->bind(ResolvedorDeEmitente::class, MeuResolvedorDeEmitente::class);
+```
+
+Cada nota grava a chave do emitente (`notas_fiscais.emitente`), a numeração
+das DPS é separada por emitente, e o certificado de cada um assina e transmite
+só os documentos dele. No modo por conteúdo, os PEMs do mTLS ficam num
+diretório temporário privado, apagado com a instância. Antes de aceitar um
+certificado, valide-o com `ValidadorDeCertificado::validar()`.
+
+### finNFSe (NT 009/2026)
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `NFSE_DPS_FIN_NFSE` | — | Sem valor, o `finNFSe` vai só no ambiente 2 (a produção ainda o recusa com E1235). `true`/`false` forçam |
+
 ### Regime tributário
 
 | Variável | Padrão | Descrição |
@@ -360,7 +384,7 @@ return Pdf::loadView('pdfs.danfse', $dados)
 ```
 
 A lib **não** depende de motor de PDF nem de gerador de QR Code — essa escolha
-é do seu projeto. Em [`examples/laravel-app/`](examples/) há uma view Blade
+é do seu projeto: o conteúdo do QR vem pronto em `qrCodeConteudo`. Em [`examples/laravel-app/`](examples/) há uma view Blade
 completa e um controller que a imprime com dompdf.
 
 > O documento com valor legal é o XML autorizado. O PDF é só uma

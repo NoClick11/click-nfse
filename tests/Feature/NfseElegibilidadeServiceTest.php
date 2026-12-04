@@ -25,7 +25,7 @@ class NfseElegibilidadeServiceTest extends TestCase
     {
         parent::setUp();
 
-        $this->elegibilidade = new NfseElegibilidadeService;
+        $this->elegibilidade = $this->app->make(NfseElegibilidadeService::class);
     }
 
     private function notaPara(FaturavelDeTeste $faturavel, array $atributos = []): NotaFiscal

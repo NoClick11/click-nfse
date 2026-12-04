@@ -31,6 +31,11 @@ abstract class TestCase extends BaseTestCase
         $app['config']->set('nfse.emissao.serie', '00001');
         $app['config']->set('nfse.emissao.margem_dh_emi_segundos', 60);
 
+        // O finNFSe (NT 009/2026) é enviado no ambiente 2, mas não existe nos
+        // XSDs 1.01 empacotados. Desligado aqui, a suíte valida o leiaute 1.01;
+        // o comportamento por ambiente tem testes próprios (FinNfseTest).
+        $app['config']->set('nfse.dps.fin_nfse', false);
+
         // CNPJ e código IBGE fictícios: testes não devem depender de dado real
         // de nenhum contribuinte.
         $app['config']->set('nfse.emitente.cnpj', '11222333000181');

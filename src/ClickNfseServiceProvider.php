@@ -5,8 +5,11 @@ namespace ClickNfse;
 use ClickNfse\Console\Commands\AcompanharAnalisesCommand;
 use ClickNfse\Console\Commands\ReconciliarNotasCommand;
 use ClickNfse\Console\Commands\VerificarCertificadoCommand;
+use ClickNfse\Contracts\ResolvedorDeEmitente;
+use ClickNfse\Emitentes\ResolvedorDeEmitenteDoConfig;
 use ClickNfse\Gateways\NfseNacionalGateway;
 use ClickNfse\Services\CertificadoService;
+use ClickNfse\Services\Emitentes;
 use Illuminate\Support\ServiceProvider;
 
 class ClickNfseServiceProvider extends ServiceProvider
@@ -21,6 +24,12 @@ class ClickNfseServiceProvider extends ServiceProvider
         $this->app->singleton(CertificadoService::class);
 
         $this->app->singleton(NfseNacionalGateway::class);
+
+        // Um só emitente, o do config, até o host registrar o próprio
+        // resolvedor (vários CNPJs emissores).
+        $this->app->bind(ResolvedorDeEmitente::class, ResolvedorDeEmitenteDoConfig::class);
+
+        $this->app->singleton(Emitentes::class);
     }
 
     public function boot(): void

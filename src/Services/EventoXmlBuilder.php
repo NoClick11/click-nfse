@@ -2,6 +2,7 @@
 
 namespace ClickNfse\Services;
 
+use ClickNfse\Contracts\Emitente;
 use ClickNfse\Exceptions\NfseException;
 use ClickNfse\Models\NotaFiscal;
 use DOMDocument;
@@ -20,7 +21,16 @@ class EventoXmlBuilder extends XmlNfseBuilder
      */
     private const DESCRICAO_CANCELAMENTO = 'Cancelamento de NFS-e';
 
-    private const DESCRICAO_ANALISE_FISCAL = 'Solicitação de Análise Fiscal para Cancelamento de NFS-e';
+    /**
+     * Sem acento, como envia o sistema em produção de onde esta lib foi
+     * extraída — é o texto cujo cancelamento comprovadamente funciona lá.
+     *
+     * O XSD 1.01 enumera a forma acentuada ("Solicitação de Análise..."), e a
+     * 1.00 a sem acento; o teste de schema desta constante documenta essa
+     * divergência em vez de forçar a troca. Só mude depois de confirmar com a
+     * Sefin qual das duas é aceita.
+     */
+    private const DESCRICAO_ANALISE_FISCAL = 'Solicitacao de Analise Fiscal para Cancelamento de NFS-e';
 
     /**
      * O campo de justificativa (TSMotivo) exige no mínimo 15 caracteres.
@@ -32,9 +42,10 @@ class EventoXmlBuilder extends XmlNfseBuilder
     /**
      * Evento 101101 — cancelamento dentro do prazo.
      */
-    public function cancelamento(NotaFiscal $nota, string $codigoMotivo, string $descricaoMotivo): string
+    public function cancelamento(NotaFiscal $nota, string $codigoMotivo, string $descricaoMotivo, ?Emitente $emitente = null): string
     {
         return $this->construir(
+            $emitente ?? app(Emitentes::class)->daNota($nota),
             $nota,
             NotaFiscal::EVENTO_CANCELAMENTO,
             self::DESCRICAO_CANCELAMENTO,
@@ -47,9 +58,10 @@ class EventoXmlBuilder extends XmlNfseBuilder
      * Evento 101103 — pedido de análise fiscal, usado quando o cancelamento
      * direto já não é aceito por decurso de prazo.
      */
-    public function solicitacaoAnaliseFiscal(NotaFiscal $nota, string $codigoMotivo, string $descricaoMotivo): string
+    public function solicitacaoAnaliseFiscal(NotaFiscal $nota, string $codigoMotivo, string $descricaoMotivo, ?Emitente $emitente = null): string
     {
         return $this->construir(
+            $emitente ?? app(Emitentes::class)->daNota($nota),
             $nota,
             NotaFiscal::EVENTO_SOLICITACAO_ANALISE_FISCAL,
             self::DESCRICAO_ANALISE_FISCAL,
@@ -59,6 +71,7 @@ class EventoXmlBuilder extends XmlNfseBuilder
     }
 
     private function construir(
+        Emitente $emitente,
         NotaFiscal $nota,
         string $tipoEvento,
         string $descricaoEvento,
@@ -92,7 +105,7 @@ class EventoXmlBuilder extends XmlNfseBuilder
         $this->texto($infPedReg, 'verAplic', $this->versaoAplicativo());
         $this->texto($infPedReg, 'dhEvento', $this->dataHora(now()));
         $this->texto($infPedReg, 'CNPJAutor', $this->digitos(
-            (string) config('nfse.emitente.cnpj')
+            (string) ($emitente->nfseDadosEmitente()['cnpj'] ?? '')
         ));
         $this->texto($infPedReg, 'chNFSe', $nota->chave_acesso);
 

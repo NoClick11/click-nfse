@@ -3,6 +3,7 @@
 namespace ClickNfse\Services;
 
 use ClickNfse\Contracts\Faturavel;
+use ClickNfse\Exceptions\NfseException;
 use ClickNfse\Models\NotaFiscal;
 use Illuminate\Database\Eloquent\Model;
 
@@ -23,6 +24,8 @@ class NfseElegibilidadeService
      * documento; a constante evita que as duas pontas saiam de sincronia.
      */
     public const MOTIVO_NOTA_EXISTENTE = 'Já existe nota fiscal';
+
+    public function __construct(private Emitentes $emitentes) {}
 
     public function deveEmitir(Model&Faturavel $faturavel): bool
     {
@@ -89,7 +92,13 @@ class NfseElegibilidadeService
             return "Não há código de tributação (cTribNac) para {$faturavel->getMorphClass()}.";
         }
 
-        if (blank(config('nfse.emitente.cnpj'))) {
+        try {
+            $cnpj = $this->emitentes->doFaturavel($faturavel)->nfseDadosEmitente()['cnpj'] ?? null;
+        } catch (NfseException $e) {
+            return $e->getMessage();
+        }
+
+        if (blank($cnpj)) {
             return 'CNPJ do emitente não configurado.';
         }
 

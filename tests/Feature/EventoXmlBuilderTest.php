@@ -65,15 +65,23 @@ class EventoXmlBuilderTest extends TestCase
     }
 
     #[Test]
-    public function a_solicitacao_de_analise_fiscal_valida_contra_o_schema_oficial(): void
+    public function a_solicitacao_de_analise_fiscal_so_diverge_do_schema_no_texto_da_descricao(): void
     {
+        // O texto segue o sistema em produção de onde a lib saiu (sem acento),
+        // enquanto o XSD 1.01 enumera a forma acentuada. Este teste trava a
+        // divergência no único ponto conhecido: qualquer outro erro de schema
+        // no pedido aparece aqui.
         $xml = (new EventoXmlBuilder)->solicitacaoAnaliseFiscal(
             $this->nota(),
             NotaFiscal::MOTIVO_ERRO_EMISSAO,
             'Prazo de cancelamento direto expirado',
         );
 
-        $this->assertValidoContraSchema($xml, 'pedRegEvento_v1.01.xsd');
+        $erros = $this->errosContraSchema($xml, 'pedRegEvento_v1.01.xsd');
+
+        $this->assertCount(1, $erros);
+        $this->assertStringContainsString('xDesc', $erros[0]);
+        $this->assertStringContainsString('enumeration', $erros[0]);
     }
 
     #[Test]
@@ -85,10 +93,10 @@ class EventoXmlBuilderTest extends TestCase
         $analise = (new EventoXmlBuilder)->solicitacaoAnaliseFiscal($this->nota(), '1', 'Prazo de cancelamento expirado');
 
         $this->assertSame('Cancelamento de NFS-e', $this->valor($cancelamento, '//n:e101101/n:xDesc'));
-        // Acentuada: a enumeração do schema é "Solicitação de Análise
-        // Fiscal…". A versão sem acentos é recusada com E1235.
+        // Sem acento, como envia o sistema em produção de onde a lib saiu (ver
+        // EventoXmlBuilder::DESCRICAO_ANALISE_FISCAL).
         $this->assertSame(
-            'Solicitação de Análise Fiscal para Cancelamento de NFS-e',
+            'Solicitacao de Analise Fiscal para Cancelamento de NFS-e',
             $this->valor($analise, '//n:e101103/n:xDesc')
         );
     }

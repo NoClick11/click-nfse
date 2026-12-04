@@ -8,23 +8,52 @@ use ClickNfse\Models\NotaFiscal;
 use SimpleXMLElement;
 
 /**
- * Extrai do XML autorizado os dados do DANFSe — a representação impressa da
- * NFS-e.
+ * Dados do DANFSe — a representação impressa da NFS-e.
  *
- * A API central que produzia este PDF foi descontinuada, então cada sistema
- * emissor precisa montá-lo seguindo o leiaute da Nota Técnica 008/2026.
+ * A API central que produzia o PDF foi descontinuada, então cada sistema
+ * emissor precisa montá-lo localmente seguindo o leiaute da Nota Técnica
+ * 008/2026.
  *
- * A lib entrega os dados já achatados e formatados; a renderização fica com o
- * host, que escolhe o próprio motor de PDF e o próprio visual. Há uma view
- * Blade de referência, pronta para dompdf, em `examples/`.
+ * Esta classe só achata o XML autorizado (leitura igual à do sistema em
+ * produção de onde a lib saiu); o motor de PDF e a imagem do QR Code ficam a
+ * cargo do host, que recebe o conteúdo do QR em `qrCodeConteudo`.
  *
- * O documento fiscal com valor legal é o XML autorizado; o PDF é apenas uma
- * representação, e por isso deve ser gerado sob demanda e nunca armazenado —
- * se o leiaute mudar, basta renderizar de novo a partir do mesmo XML.
+ * O documento fiscal com valor legal é o XML autorizado; a representação é
+ * gerada sob demanda, nunca armazenada — se o leiaute mudar, basta gerar de
+ * novo a partir do mesmo XML.
  */
 class DanfseService
 {
     private const NAMESPACE_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
+
+    private const EMITENTE = ['1' => 'Prestador', '2' => 'Tomador', '3' => 'Intermediário'];
+
+    private const FINALIDADE = ['0' => 'NFS-e regular'];
+
+    private const OPTANTE_SN = [
+        '1' => 'Não optante',
+        '2' => 'Optante - Microempreendedor Individual (MEI)',
+        '3' => 'Optante - Microempresa ou Empresa de Pequeno Porte (ME/EPP)',
+    ];
+
+    private const APURACAO_SN = [
+        '1' => 'Regime de apuração dos tributos federais e municipal pelo Simples Nacional',
+        '2' => 'Regime de apuração dos tributos federais pelo Simples Nacional e do ISSQN pela NFS-e conforme legislação municipal',
+        '3' => 'Regime de apuração dos tributos federais e municipal pela NFS-e conforme legislação federal e municipal',
+    ];
+
+    private const TRIBUTACAO_ISSQN = [
+        '1' => 'Operação tributável',
+        '2' => 'Imunidade',
+        '3' => 'Exportação de serviço',
+        '4' => 'Não incidência',
+    ];
+
+    private const RETENCAO_ISSQN = [
+        '1' => 'Não retido',
+        '2' => 'Retido pelo tomador',
+        '3' => 'Retido pelo intermediário',
+    ];
 
     public function nomeArquivo(NotaFiscal $nota): string
     {
@@ -32,7 +61,7 @@ class DanfseService
     }
 
     /**
-     * Achata o XML autorizado no conjunto de dados que a impressão consome.
+     * Achata o XML autorizado no conjunto de dados que a view consome.
      *
      * Todos os acessos são tolerantes a campo ausente: o leiaute tem muitos
      * grupos opcionais, e um DANFSe incompleto é melhor do que um erro na cara
@@ -60,13 +89,33 @@ class DanfseService
             'chaveAcesso' => $nota->chave_acesso,
             'chaveFormatada' => $this->formatarChave((string) $nota->chave_acesso),
             // Conteúdo que o QR Code deve carregar. Gerar a imagem é do host:
-            // a escolha entre PNG, SVG e escala depende do motor de PDF usado.
+            // a escolha entre PNG, SVG e escala depende do motor de impressão.
+            'qrCodeConteudo' => blank($nota->chave_acesso)
+                ? null
+                : $this->urlConsulta((string) $nota->chave_acesso, (int) $nota->ambiente),
             'urlConsulta' => $this->urlConsulta((string) $nota->chave_acesso, (int) $nota->ambiente),
 
             'numero' => $this->texto($inf?->nNFSe),
-            'competencia' => $this->data($this->texto($dps?->dCompet)),
-            'dataEmissao' => $this->dataHora($this->texto($dps?->dhEmi)),
+            'competencia' => $this->dataCompleta($this->texto($dps?->dCompet)),
+            // "Emissão da NFS-e" é o processamento pela Sefin; "emissão da DPS" é o envio.
+            'dataEmissao' => $this->dataHoraSegundos($this->texto($inf?->dhProc)),
+            'dataEmissaoDps' => $this->dataHoraSegundos($this->texto($dps?->dhEmi)),
             'dataProcessamento' => $this->dataHora($this->texto($inf?->dhProc)),
+            'ambienteGerador' => $this->texto($inf?->ambGer),
+            'tipoAmbiente' => $this->texto($dps?->tpAmb),
+            'situacao' => $nota->status === NotaFiscal::STATUS_CANCELADA
+                ? 'NFS-e Cancelada'
+                : $this->rotuloSituacao($this->texto($inf?->cStat)),
+            'emitenteDaNota' => $this->rotulo(self::EMITENTE, $this->texto($dps?->tpEmit)),
+            'finalidade' => $this->rotulo(self::FINALIDADE, $this->texto($dps?->finNFSe)),
+            'regime' => [
+                'simplesNacional' => $this->rotulo(self::OPTANTE_SN, $this->texto($dps?->prest?->regTrib?->opSimpNac)),
+                'apuracao' => $this->rotulo(self::APURACAO_SN, $this->texto($dps?->prest?->regTrib?->regApTribSN)),
+            ],
+            'tributacaoIssqn' => [
+                'tipo' => $this->rotulo(self::TRIBUTACAO_ISSQN, $this->texto($dps?->valores?->trib?->tribMun?->tribISSQN)),
+                'retencao' => $this->rotulo(self::RETENCAO_ISSQN, $this->texto($dps?->valores?->trib?->tribMun?->tpRetISSQN)),
+            ],
             'serie' => $this->texto($dps?->serie),
             'numeroDps' => $this->texto($dps?->nDPS),
 
@@ -74,7 +123,7 @@ class DanfseService
             'municipioPrestacao' => $this->texto($inf?->xLocPrestacao),
             'municipioIncidencia' => $this->texto($inf?->xLocIncid),
 
-            'prestador' => $this->pessoaEmitente($inf?->emit),
+            'prestador' => $this->pessoaEmitente($inf?->emit, $dps?->prest),
             'tomador' => $this->pessoa($dps?->toma),
 
             'servico' => [
@@ -90,12 +139,18 @@ class DanfseService
                 'issqn' => $this->moeda($this->texto($inf?->valores?->vISSQN)),
                 'retencoes' => $this->moeda($this->texto($inf?->valores?->vTotalRet)),
                 'liquido' => $this->moeda($this->texto($inf?->valores?->vLiq)),
+                'descontoIncondicionado' => $this->moeda($this->texto($dps?->valores?->vDescCondIncond?->vDescIncond)),
+                'descontoCondicionado' => $this->moeda($this->texto($dps?->valores?->vDescCondIncond?->vDescCond)),
+                'retencaoPrevidenciaria' => $this->moeda($this->texto($dps?->valores?->trib?->tribFed?->vRetCP)),
+                'retencaoIrrf' => $this->moeda($this->texto($dps?->valores?->trib?->tribFed?->vRetIRRF)),
+                'retencaoCsll' => $this->moeda($this->texto($dps?->valores?->trib?->tribFed?->vRetCSLL)),
             ],
 
             // Percentual aproximado de tributos (Lei 12.741/2012).
             'totalTributos' => $this->texto($dps?->valores?->trib?->totTrib?->pTotTribSN),
-            // xOutInf é irmão de <valores> em TCInfNFSe, não filho.
-            'informacoesComplementares' => $this->texto($inf?->xOutInf),
+            // O zip lê dentro de <valores>; o XSD põe xOutInf como irmão dele. Ler
+            // os dois lugares não muda nada do que é enviado e evita perder o texto.
+            'informacoesComplementares' => $this->texto($inf?->xOutInf) ?? $this->texto($inf?->valores?->xOutInf),
             'versaoAplicativo' => $this->texto($inf?->verAplic),
             'geradoEm' => CarbonImmutable::now()->format('d/m/Y H:i'),
         ];
@@ -120,30 +175,25 @@ class DanfseService
     /**
      * @return array<string, string|null>
      */
-    private function pessoaEmitente(?SimpleXMLElement $emit): array
+    private function pessoaEmitente(?SimpleXMLElement $emit, ?SimpleXMLElement $prest = null): array
     {
         if ($emit === null) {
-            return ['nome' => null, 'documento' => null, 'im' => null, 'endereco' => null, 'contato' => null];
+            return $this->pessoaVazia();
         }
 
         return [
             'nome' => $this->texto($emit->xNome),
             'documento' => $this->documento($this->texto($emit->CNPJ), $this->texto($emit->CPF)),
-            // A inscrição municipal só volta no XML depois que o município
-            // registra as informações complementares no CNC. Até lá, exibe-se a
-            // configurada localmente para que o documento impresso não saia com
-            // o campo em branco.
-            'im' => $this->texto($emit->IM) ?? $this->inscricaoMunicipalConfigurada(),
-            'endereco' => $this->endereco($emit->enderNac),
+            // O DANFSe só imprime o que consta no XML: a inscrição municipal
+            // volta da Sefin depois que o município registra o cadastro no CNC.
+            'im' => $this->texto($emit->IM),
+            'telefone' => $this->telefone($this->texto($prest?->fone) ?? $this->texto($emit->fone)),
+            'email' => $this->texto($prest?->email) ?? $this->texto($emit->email),
+            'endereco' => $this->logradouro($emit->enderNac),
+            'municipioUf' => $this->municipioUf($emit->enderNac),
+            'ibgeCep' => $this->ibgeCep($emit->enderNac),
             'contato' => $this->contato($this->texto($emit->email), $this->texto($emit->fone)),
         ];
-    }
-
-    private function inscricaoMunicipalConfigurada(): ?string
-    {
-        $im = config('nfse.emitente.inscricao_municipal');
-
-        return filled($im) ? (string) $im : null;
     }
 
     /**
@@ -152,40 +202,64 @@ class DanfseService
     private function pessoa(?SimpleXMLElement $pessoa): array
     {
         if ($pessoa === null) {
-            return ['nome' => null, 'documento' => null, 'im' => null, 'endereco' => null, 'contato' => null];
+            return $this->pessoaVazia();
         }
 
         return [
             'nome' => $this->texto($pessoa->xNome),
             'documento' => $this->documento($this->texto($pessoa->CNPJ), $this->texto($pessoa->CPF)),
             'im' => $this->texto($pessoa->IM),
-            'endereco' => $this->endereco($pessoa->end),
+            'telefone' => $this->telefone($this->texto($pessoa->fone)),
+            'email' => $this->texto($pessoa->email),
+            // No TCEndereco do tomador o logradouro fica em <end>; só CEP e
+            // município ficam no <endNac> aninhado. (O sistema de origem lia o
+            // logradouro dentro do <endNac> e o campo saía sempre vazio.)
+            'endereco' => $this->logradouro($pessoa->end),
+            'municipioUf' => $this->municipioUf($pessoa->end?->endNac),
+            'ibgeCep' => $this->ibgeCep($pessoa->end?->endNac),
             'contato' => $this->contato($this->texto($pessoa->email), $this->texto($pessoa->fone)),
         ];
     }
 
-    private function endereco(?SimpleXMLElement $endereco): ?string
+    /**
+     * @return array<string, string|null>
+     */
+    private function pessoaVazia(): array
+    {
+        return [
+            'nome' => null, 'documento' => null, 'im' => null, 'telefone' => null,
+            'email' => null, 'endereco' => null, 'municipioUf' => null, 'ibgeCep' => null,
+            'contato' => null,
+        ];
+    }
+
+    private function logradouro(?SimpleXMLElement $endereco): ?string
     {
         if ($endereco === null) {
             return null;
         }
 
-        $logradouro = collect([
+        $linha = collect([
             $this->texto($endereco->xLgr),
             $this->texto($endereco->nro),
             $this->texto($endereco->xCpl),
         ])->filter()->implode(', ');
 
-        // O emitente traz CEP e UF no mesmo nível do logradouro
-        // (TCEnderecoEmitente); o tomador os guarda num <endNac> aninhado
-        // (TCEndereco), que também não tem UF — ela se deduz do município.
-        $complemento = collect([
-            $this->texto($endereco->xBairro),
-            $this->cep($this->texto($endereco->CEP) ?? $this->texto($endereco->endNac?->CEP)),
-            $this->texto($endereco->UF),
-        ])->filter()->implode(' - ');
+        return collect([$linha, $this->texto($endereco->xBairro)])->filter()->implode(', ') ?: null;
+    }
 
-        return collect([$logradouro, $complemento])->filter()->implode(' - ') ?: null;
+    private function municipioUf(?SimpleXMLElement $endereco): ?string
+    {
+        return collect([$this->texto($endereco?->xMun), $this->texto($endereco?->UF)])
+            ->filter()->implode(' / ') ?: null;
+    }
+
+    private function ibgeCep(?SimpleXMLElement $endereco): ?string
+    {
+        return collect([
+            $this->formatarIbge($this->texto($endereco?->cMun)),
+            $this->cep($this->texto($endereco?->CEP)),
+        ])->filter()->implode(' / ') ?: null;
     }
 
     private function contato(?string $email, ?string $fone): ?string
@@ -240,6 +314,16 @@ class DanfseService
         return null;
     }
 
+    /**
+     * Código IBGE no formato do DANFSe oficial: 2927408 → 29.27408.
+     */
+    private function formatarIbge(?string $codigo): ?string
+    {
+        return filled($codigo)
+            ? preg_replace('/^(\d{2})(\d+)$/', '$1.$2', $codigo)
+            : null;
+    }
+
     private function cep(?string $cep): ?string
     {
         return filled($cep)
@@ -268,6 +352,37 @@ class DanfseService
         return filled($valor)
             ? CarbonImmutable::parse($valor)->format('m/Y')
             : null;
+    }
+
+    private function dataCompleta(?string $valor): ?string
+    {
+        return filled($valor)
+            ? CarbonImmutable::parse($valor)->format('d/m/Y')
+            : null;
+    }
+
+    private function dataHoraSegundos(?string $valor): ?string
+    {
+        return filled($valor)
+            ? CarbonImmutable::parse($valor)->format('d/m/Y H:i:s')
+            : null;
+    }
+
+    /**
+     * @param  array<string, string>  $tabela
+     */
+    private function rotulo(array $tabela, ?string $codigo): ?string
+    {
+        return $codigo === null ? null : ($tabela[$codigo] ?? $codigo);
+    }
+
+    private function rotuloSituacao(?string $codigo): ?string
+    {
+        return match ($codigo) {
+            '100' => 'NFS-e Gerada',
+            null => null,
+            default => 'Código '.$codigo,
+        };
     }
 
     private function dataHora(?string $valor): ?string

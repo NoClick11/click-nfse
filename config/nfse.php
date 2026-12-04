@@ -25,6 +25,16 @@ return [
     'timezone' => env('NFSE_TIMEZONE', 'America/Bahia'),
 
     // Sefin Nacional: emissão de DPS, consulta de NFS-e e registro de eventos
+    /*
+    | finNFSe (NT 009/2026): a produção restrita já exige o elemento, e a
+    | produção o recusa (E1235) enquanto não migrar para o leiaute novo. Sem
+    | valor, ele é enviado só no ambiente 2. true/false forçam o envio ou a
+    | omissão quando a produção mudar.
+    */
+    'dps' => [
+        'fin_nfse' => env('NFSE_DPS_FIN_NFSE') === null ? null : filter_var(env('NFSE_DPS_FIN_NFSE'), FILTER_VALIDATE_BOOLEAN),
+    ],
+
     'urls' => [
         1 => env('NFSE_URL_PRODUCAO', 'https://sefin.nfse.gov.br/SefinNacional'),
         2 => env('NFSE_URL_HOMOLOGACAO', 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional'),

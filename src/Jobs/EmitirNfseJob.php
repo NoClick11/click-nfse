@@ -3,6 +3,7 @@
 namespace ClickNfse\Jobs;
 
 use ClickNfse\Contracts\Faturavel;
+use ClickNfse\Exceptions\NfseAliquotaDesatualizadaException;
 use ClickNfse\Exceptions\NfseRejeicaoException;
 use ClickNfse\Models\NotaFiscal;
 use ClickNfse\Services\NfseEmissaoService;
@@ -68,6 +69,15 @@ class EmitirNfseJob implements ShouldBeUnique, ShouldQueue
 
         try {
             $emissao->emitir($nota);
+        } catch (NfseAliquotaDesatualizadaException) {
+            // Travada pela virada de mês: repetir com backoff não adianta. A
+            // nota fica AGUARDANDO_ALIQUOTA e deve ser reenfileirada quando o
+            // percentual do mês for confirmado.
+            Log::warning('NFS-e: emissão em espera até a atualização da alíquota do mês', [
+                'faturavel_type' => $this->faturavel->getMorphClass(),
+                'faturavel_id' => $this->faturavel->getKey(),
+                'nota_id' => $nota->id,
+            ]);
         } catch (NfseRejeicaoException $e) {
             // Rejeição é erro de negócio: repetir o envio produziria a mesma
             // resposta. A nota fica REJEITADA no painel para correção manual.

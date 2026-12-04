@@ -9,20 +9,61 @@ use OpenSSLAsymmetricKey;
 /**
  * Carrega o certificado A1 (PKCS#12) usado tanto na autenticação mútua TLS
  * quanto na assinatura XMLDSIG dos documentos fiscais.
+ *
+ * Aceita o certificado de duas formas: pelo caminho do arquivo (o emitente do
+ * config) ou pelo conteúdo binário (emitentes cujo certificado mora no banco ou
+ * num storage cifrado do host). No segundo caso nada é gravado ao lado de um
+ * .pfx: os PEMs do mTLS vão para um diretório temporário privado desta
+ * instância, apagado quando ela é destruída.
  */
 class CertificadoService
 {
     /** @var array{cert: string, pkey: string, extracerts?: array<int, string>}|null */
     private ?array $conteudo = null;
 
+    /** Diretório temporário dos PEMs no modo por conteúdo; null até ser criado. */
+    private ?string $diretorioTemporario = null;
+
     public function __construct(
         private ?string $caminhoPfx = null,
         private ?string $senha = null,
+        private ?string $conteudoPkcs12 = null,
     ) {
+        if ($this->conteudoPkcs12 !== null) {
+            $this->caminhoPfx = null;
+            $this->senha ??= '';
+
+            return;
+        }
+
         $this->caminhoPfx = $this->resolverCaminho(
             $this->caminhoPfx ?? config('nfse.certificado.path')
         );
         $this->senha ??= config('nfse.certificado.senha');
+    }
+
+    /**
+     * Certificado a partir do conteúdo binário do .pfx/.p12.
+     */
+    public static function doConteudo(string $conteudoPkcs12, ?string $senha): self
+    {
+        return new self(null, $senha ?? '', $conteudoPkcs12);
+    }
+
+    /**
+     * Os PEMs derivados contêm a chave privada em texto: somem com a instância.
+     */
+    public function __destruct()
+    {
+        if ($this->diretorioTemporario === null || ! is_dir($this->diretorioTemporario)) {
+            return;
+        }
+
+        foreach (glob($this->diretorioTemporario.DIRECTORY_SEPARATOR.'*') ?: [] as $arquivo) {
+            @unlink($arquivo);
+        }
+
+        @rmdir($this->diretorioTemporario);
     }
 
     /**
@@ -184,17 +225,7 @@ class CertificadoService
             return $this->conteudo;
         }
 
-        if (blank($this->caminhoPfx) || ! is_file($this->caminhoPfx)) {
-            throw new NfseException(
-                'Certificado digital não encontrado. Verifique NFSE_CERT_PATH.'
-            );
-        }
-
-        $binario = file_get_contents($this->caminhoPfx);
-
-        if ($binario === false) {
-            throw new NfseException('Não foi possível ler o arquivo do certificado digital.');
-        }
+        $binario = $this->binario();
 
         $certificados = [];
 
@@ -210,11 +241,43 @@ class CertificadoService
     }
 
     /**
+     * Bytes do PKCS#12, do conteúdo informado ou do arquivo configurado.
+     */
+    private function binario(): string
+    {
+        if ($this->conteudoPkcs12 !== null) {
+            if ($this->conteudoPkcs12 === '') {
+                throw new NfseException('Certificado digital vazio.');
+            }
+
+            return $this->conteudoPkcs12;
+        }
+
+        if (blank($this->caminhoPfx) || ! is_file($this->caminhoPfx)) {
+            throw new NfseException(
+                'Certificado digital não encontrado. Verifique NFSE_CERT_PATH.'
+            );
+        }
+
+        $binario = file_get_contents($this->caminhoPfx);
+
+        if ($binario === false) {
+            throw new NfseException('Não foi possível ler o arquivo do certificado digital.');
+        }
+
+        return $binario;
+    }
+
+    /**
      * O hash do arquivo compõe o nome dos PEMs derivados, de modo que a troca
      * do certificado gere automaticamente novos arquivos, sem limpeza manual.
      */
     private function hashDoCertificado(): string
     {
+        if ($this->conteudoPkcs12 !== null) {
+            return sha1($this->conteudoPkcs12);
+        }
+
         $hash = @sha1_file((string) $this->caminhoPfx);
 
         if ($hash === false) {
@@ -226,9 +289,28 @@ class CertificadoService
 
     private function diretorioRuntime(): string
     {
+        if ($this->conteudoPkcs12 !== null) {
+            return $this->diretorioTemporario ??= $this->criarDiretorioTemporario();
+        }
+
         $diretorio = dirname((string) $this->caminhoPfx).DIRECTORY_SEPARATOR.'.runtime';
 
         if (! is_dir($diretorio) && ! @mkdir($diretorio, 0700, true) && ! is_dir($diretorio)) {
+            throw new NfseException("Não foi possível criar o diretório {$diretorio}.");
+        }
+
+        return $diretorio;
+    }
+
+    /**
+     * Diretório 0700 exclusivo desta instância, para que o par PEM de um
+     * emitente nunca fique ao alcance do processamento de outro.
+     */
+    private function criarDiretorioTemporario(): string
+    {
+        $diretorio = sys_get_temp_dir().DIRECTORY_SEPARATOR.'click-nfse-'.bin2hex(random_bytes(8));
+
+        if (! @mkdir($diretorio, 0700, true) && ! is_dir($diretorio)) {
             throw new NfseException("Não foi possível criar o diretório {$diretorio}.");
         }
 

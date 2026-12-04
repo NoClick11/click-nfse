@@ -5,7 +5,7 @@ namespace ClickNfse\Services;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Aloca o número sequencial da DPS (nDPS) por ambiente e série.
+ * Aloca o número sequencial da DPS (nDPS) por emitente, ambiente e série.
  *
  * A regra E0014 rejeita uma DPS cuja combinação de série, número, município e
  * inscrição federal já exista — ou seja, um número nunca pode ser reutilizado.
@@ -25,10 +25,11 @@ class SequenciaDpsService
      * Deve ser chamado dentro da mesma transação que cria a NotaFiscal, para
      * que workers concorrentes nunca observem o mesmo número.
      */
-    public function proximoNumero(int $ambiente, string $serie): int
+    public function proximoNumero(int $ambiente, string $serie, string $emitente = 'padrao'): int
     {
-        return DB::transaction(function () use ($ambiente, $serie): int {
+        return DB::transaction(function () use ($ambiente, $serie, $emitente): int {
             $sequencia = DB::table('nfse_sequencias')
+                ->where('emitente', $emitente)
                 ->where('ambiente', $ambiente)
                 ->where('serie', $serie)
                 ->lockForUpdate()
@@ -36,8 +37,9 @@ class SequenciaDpsService
 
             if ($sequencia === null) {
                 // insertOrIgnore porque dois workers podem chegar aqui ao mesmo
-                // tempo; o unique(ambiente, serie) faz o segundo virar no-op.
+                // tempo; o unique(emitente, ambiente, serie) faz o segundo virar no-op.
                 DB::table('nfse_sequencias')->insertOrIgnore([
+                    'emitente' => $emitente,
                     'ambiente' => $ambiente,
                     'serie' => $serie,
                     'ultimo_numero' => 0,
@@ -48,6 +50,7 @@ class SequenciaDpsService
                 // Reobtém já travado: entre o insert e a leitura outro worker
                 // pode ter avançado o contador.
                 $sequencia = DB::table('nfse_sequencias')
+                    ->where('emitente', $emitente)
                     ->where('ambiente', $ambiente)
                     ->where('serie', $serie)
                     ->lockForUpdate()
@@ -70,9 +73,10 @@ class SequenciaDpsService
     /**
      * Último número emitido, sem reservar. Útil para exibição no painel.
      */
-    public function ultimoNumero(int $ambiente, string $serie): int
+    public function ultimoNumero(int $ambiente, string $serie, string $emitente = 'padrao'): int
     {
         return (int) DB::table('nfse_sequencias')
+            ->where('emitente', $emitente)
             ->where('ambiente', $ambiente)
             ->where('serie', $serie)
             ->value('ultimo_numero');

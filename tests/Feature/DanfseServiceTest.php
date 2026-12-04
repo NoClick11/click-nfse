@@ -61,8 +61,10 @@ class DanfseServiceTest extends TestCase
         $this->assertSame('00001', $dados['serie']);
         $this->assertSame('7', $dados['numeroDps']);
         $this->assertSame(self::CHAVE, $dados['chaveAcesso']);
-        $this->assertSame('09/2026', $dados['competencia']);
-        $this->assertSame('01/09/2026 10:00', $dados['dataEmissao']);
+        $this->assertSame('01/09/2026', $dados['competencia']);
+        // "Emissão da NFS-e" é o processamento pela Sefin; o envio da DPS fica à parte.
+        $this->assertSame('01/09/2026 10:05:00', $dados['dataEmissao']);
+        $this->assertSame('01/09/2026 10:00:00', $dados['dataEmissaoDps']);
         $this->assertSame('01/09/2026 10:05', $dados['dataProcessamento']);
         $this->assertSame('SEFIN-Nacional', $dados['versaoAplicativo']);
     }
@@ -75,10 +77,7 @@ class DanfseServiceTest extends TestCase
         $this->assertSame('Empresa de Teste LTDA', $prestador['nome']);
         $this->assertSame('CNPJ 11.222.333/0001-81', $prestador['documento']);
         $this->assertSame('987654', $prestador['im']);
-        $this->assertSame(
-            'Avenida Tancredo Neves, 1000, Sala 101 - Caminho das Arvores - 41820-021 - BA',
-            $prestador['endereco']
-        );
+        $this->assertSame('Avenida Tancredo Neves, 1000, Sala 101, Caminho das Arvores', $prestador['endereco']);
         $this->assertSame('fiscal@exemplo.test - (71) 3333-4444', $prestador['contato']);
     }
 
@@ -92,7 +91,7 @@ class DanfseServiceTest extends TestCase
 
         $this->assertSame('Cliente de Teste', $tomador['nome']);
         $this->assertSame('CPF 529.982.247-25', $tomador['documento']);
-        $this->assertSame('Rua das Flores, 25 - Centro - 41820-021', $tomador['endereco']);
+        $this->assertSame('Rua das Flores, 25, Centro', $tomador['endereco']);
         $this->assertSame('cliente@exemplo.test - (71) 98888-7777', $tomador['contato']);
     }
 
@@ -162,13 +161,20 @@ class DanfseServiceTest extends TestCase
     }
 
     #[Test]
-    public function usa_a_inscricao_municipal_configurada_quando_o_xml_nao_a_traz(): void
+    public function imprime_so_a_inscricao_municipal_que_consta_no_xml(): void
     {
-        // A IM só volta no XML depois de o município registrar o contribuinte
-        // no CNC; até lá o campo impresso sairia em branco.
+        // O DANFSe só imprime o que consta no documento autorizado: a IM volta
+        // no XML depois que o município registra o contribuinte no CNC.
         $xml = str_replace('<IM>987654</IM>', '', file_get_contents(__DIR__.'/../Fixtures/nfse-autorizada.xml'));
 
-        $this->assertSame('123456', $this->dados(['nfse_xml' => $xml])['prestador']['im']);
+        $this->assertNull($this->dados(['nfse_xml' => $xml])['prestador']['im']);
+    }
+
+    #[Test]
+    public function entrega_o_conteudo_do_qr_code_para_o_host_renderizar(): void
+    {
+        $this->assertSame($this->dados()['urlConsulta'], $this->dados()['qrCodeConteudo']);
+        $this->assertNull($this->dados(['chave_acesso' => null])['qrCodeConteudo']);
     }
 
     #[Test]

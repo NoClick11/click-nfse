@@ -17,6 +17,16 @@ trait ValidaContraSchema
 {
     protected function assertValidoContraSchema(string $xml, string $schema): void
     {
+        $this->assertSame([], $this->errosContraSchema($xml, $schema), "O documento não valida contra {$schema}.");
+    }
+
+    /**
+     * Mensagens de erro do validador, sem os falsos positivos conhecidos.
+     *
+     * @return list<string>
+     */
+    protected function errosContraSchema(string $xml, string $schema): array
+    {
         $doc = new DOMDocument;
         $doc->preserveWhiteSpace = true;
         $doc->formatOutput = false;
@@ -33,11 +43,7 @@ trait ValidaContraSchema
         libxml_clear_errors();
         libxml_use_internal_errors($anterior);
 
-        $this->assertSame(
-            [],
-            array_values(array_map(fn (LibXMLError $erro) => trim($erro->message), $erros)),
-            "O documento não valida contra {$schema}."
-        );
+        return array_values(array_map(fn (LibXMLError $erro) => trim($erro->message), $erros));
     }
 
     /**

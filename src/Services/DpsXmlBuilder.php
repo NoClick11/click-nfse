@@ -2,6 +2,7 @@
 
 namespace ClickNfse\Services;
 
+use ClickNfse\Contracts\Emitente;
 use ClickNfse\Exceptions\NfseException;
 use ClickNfse\Models\NotaFiscal;
 use DOMDocument;
@@ -23,11 +24,18 @@ class DpsXmlBuilder extends XmlNfseBuilder
     /** Tributação do ISSQN: 1 - Operação tributável. */
     private const TRIB_ISSQN_TRIBUTAVEL = '1';
 
+    /** Finalidade da emissão (NT 009/2026, exigida em infDPS após tpEmit): 0 - NFS-e regular. */
+    private const FIN_NFSE_REGULAR = '0';
+
     /**
      * Devolve o XML da DPS, ainda sem assinatura.
+     *
+     * Sem emitente informado, usa o da nota (Emitentes::daNota()).
      */
-    public function construir(NotaFiscal $nota): string
+    public function construir(NotaFiscal $nota, ?Emitente $emitente = null): string
     {
+        $emitente ??= app(Emitentes::class)->daNota($nota);
+
         $doc = new DOMDocument('1.0', 'UTF-8');
         $doc->preserveWhiteSpace = true;
         $doc->formatOutput = false;
@@ -48,12 +56,17 @@ class DpsXmlBuilder extends XmlNfseBuilder
         $this->texto($infDPS, 'nDPS', (string) $nota->n_dps);
         $this->texto($infDPS, 'dCompet', $nota->competencia->format('Y-m-d'));
         $this->texto($infDPS, 'tpEmit', self::TP_EMIT_PRESTADOR);
-        $this->texto($infDPS, 'cLocEmi', $this->codigoMunicipioEmitente());
 
-        $this->adicionarPrestador($infDPS);
+        if ($this->deveEnviarFinNfse($nota)) {
+            $this->texto($infDPS, 'finNFSe', self::FIN_NFSE_REGULAR);
+        }
+
+        $this->texto($infDPS, 'cLocEmi', $this->codigoMunicipioEmitente($emitente));
+
+        $this->adicionarPrestador($infDPS, $emitente);
         $this->adicionarTomador($infDPS, $nota);
-        $this->adicionarServico($infDPS, $nota);
-        $this->adicionarValores($infDPS, $nota);
+        $this->adicionarServico($infDPS, $nota, $emitente);
+        $this->adicionarValores($infDPS, $nota, $emitente);
 
         return $doc->saveXML();
     }
@@ -61,9 +74,9 @@ class DpsXmlBuilder extends XmlNfseBuilder
     /**
      * Grupo <prest>: dados fiscais da própria empresa.
      */
-    private function adicionarPrestador(DOMElement $infDPS): void
+    private function adicionarPrestador(DOMElement $infDPS, Emitente $origem): void
     {
-        $emitente = config('nfse.emitente');
+        $emitente = $origem->nfseDadosEmitente();
         $prest = $this->filho($infDPS, 'prest');
 
         $this->texto($prest, 'CNPJ', $this->digitos((string) $emitente['cnpj']));
@@ -87,7 +100,7 @@ class DpsXmlBuilder extends XmlNfseBuilder
             $this->texto($prest, 'email', $this->limitar((string) $emitente['email'], 80));
         }
 
-        $regime = config('nfse.regime');
+        $regime = $origem->nfseRegime();
         $regTrib = $this->filho($prest, 'regTrib');
 
         $this->texto($regTrib, 'opSimpNac', (string) $regime['op_simp_nac']);
@@ -133,12 +146,12 @@ class DpsXmlBuilder extends XmlNfseBuilder
     /**
      * Grupo <serv>: o que foi prestado e onde.
      */
-    private function adicionarServico(DOMElement $infDPS, NotaFiscal $nota): void
+    private function adicionarServico(DOMElement $infDPS, NotaFiscal $nota, Emitente $emitente): void
     {
         $serv = $this->filho($infDPS, 'serv');
 
         $locPrest = $this->filho($serv, 'locPrest');
-        $this->texto($locPrest, 'cLocPrestacao', $this->codigoMunicipioEmitente());
+        $this->texto($locPrest, 'cLocPrestacao', $this->codigoMunicipioEmitente($emitente));
 
         $cServ = $this->filho($serv, 'cServ');
         $this->texto($cServ, 'cTribNac', $nota->c_trib_nac);
@@ -156,9 +169,9 @@ class DpsXmlBuilder extends XmlNfseBuilder
     /**
      * Grupo <valores>: valor do serviço e tributação.
      */
-    private function adicionarValores(DOMElement $infDPS, NotaFiscal $nota): void
+    private function adicionarValores(DOMElement $infDPS, NotaFiscal $nota, Emitente $emitente): void
     {
-        $regime = config('nfse.regime');
+        $regime = $emitente->nfseRegime();
 
         $valores = $this->filho($infDPS, 'valores');
 
@@ -171,8 +184,8 @@ class DpsXmlBuilder extends XmlNfseBuilder
         $this->texto($tribMun, 'tribISSQN', self::TRIB_ISSQN_TRIBUTAVEL);
         $this->texto($tribMun, 'tpRetISSQN', (string) $regime['tp_ret_issqn']);
 
-        if ($this->deveEnviarAliquota()) {
-            $this->texto($tribMun, 'pAliq', (string) $regime['p_aliq']);
+        if ($this->deveEnviarAliquota($regime)) {
+            $this->texto($tribMun, 'pAliq', number_format((float) $regime['p_aliq'], 2, '.', ''));
         }
 
         $totTrib = $this->filho($trib, 'totTrib');
@@ -184,7 +197,7 @@ class DpsXmlBuilder extends XmlNfseBuilder
             if (blank($regime['p_tot_trib_sn'])) {
                 throw new NfseException(
                     'Optante do Simples Nacional precisa informar o percentual total de tributos '
-                    .'(NFSE_P_TOT_TRIB_SN). Consulte a contabilidade para a alíquota efetiva vigente.'
+                    .'(pTotTribSN; no emitente do config, NFSE_P_TOT_TRIB_SN). Consulte a contabilidade para a alíquota efetiva vigente.'
                 );
             }
 
@@ -215,11 +228,11 @@ class DpsXmlBuilder extends XmlNfseBuilder
      *
      * Como hoje as vendas não têm retenção, o método devolve false e a Sefin
      * aplica a alíquota parametrizada pelo município.
+     *
+     * @param  array<string, mixed>  $regime
      */
-    private function deveEnviarAliquota(): bool
+    private function deveEnviarAliquota(array $regime): bool
     {
-        $regime = config('nfse.regime');
-
         $optanteMeEpp = (int) $regime['op_simp_nac'] === 3;
         $apuraPeloSimples = (int) $regime['reg_ap_trib_sn'] === 1;
         $temRetencao = (int) $regime['tp_ret_issqn'] !== 1;
@@ -239,9 +252,22 @@ class DpsXmlBuilder extends XmlNfseBuilder
             : 'Prestacao de servico';
     }
 
-    private function codigoMunicipioEmitente(): string
+    /**
+     * O finNFSe (NT 009/2026) só existe no leiaute novo. A homologação (produção
+     * restrita) já o exige; a produção recusa o elemento (E1235) enquanto não
+     * migrar. NFSE_DPS_FIN_NFSE força o envio (true) ou a omissão (false) quando
+     * a produção passar para o leiaute novo; sem valor, vale o ambiente da nota.
+     */
+    private function deveEnviarFinNfse(NotaFiscal $nota): bool
     {
-        return $this->digitos((string) config('nfse.emitente.cod_municipio'));
+        $forcado = config('nfse.dps.fin_nfse');
+
+        return $forcado === null ? (int) $nota->ambiente === 2 : (bool) $forcado;
+    }
+
+    private function codigoMunicipioEmitente(Emitente $emitente): string
+    {
+        return $this->digitos((string) ($emitente->nfseDadosEmitente()['cod_municipio'] ?? ''));
     }
 
     /**

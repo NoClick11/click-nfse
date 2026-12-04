@@ -239,6 +239,47 @@ class DpsXmlBuilderTest extends TestCase
     }
 
     #[Test]
+    public function a_aliquota_sai_sempre_com_duas_casas(): void
+    {
+        // Como no sistema de origem: number_format com duas casas, nunca o
+        // valor cru do cadastro.
+        config()->set('nfse.regime.tp_ret_issqn', 2);
+        config()->set('nfse.regime.p_aliq', '2');
+
+        $xml = (new DpsXmlBuilder)->construir($this->nota());
+
+        $this->assertSame('2.00', $this->valor($xml, '//n:tribMun/n:pAliq'));
+    }
+
+    #[Test]
+    public function envia_o_fin_nfse_logo_apos_o_tp_emit_na_producao_restrita(): void
+    {
+        // NT 009/2026: a produção restrita já exige o elemento.
+        config()->set('nfse.dps.fin_nfse', null);
+
+        $xpath = $this->xpath((new DpsXmlBuilder)->construir($this->nota(['ambiente' => 2])));
+
+        $this->assertSame('0', $xpath->evaluate('string(//n:infDPS/n:finNFSe)'));
+        $this->assertSame('finNFSe', $xpath->evaluate('local-name(//n:infDPS/n:tpEmit/following-sibling::*[1])'));
+        $this->assertSame('cLocEmi', $xpath->evaluate('local-name(//n:infDPS/n:finNFSe/following-sibling::*[1])'));
+    }
+
+    #[Test]
+    public function omite_o_fin_nfse_na_producao_ate_ser_forcado(): void
+    {
+        // A produção recusa o elemento (E1235) enquanto não migrar.
+        config()->set('nfse.dps.fin_nfse', null);
+
+        $producao = $this->xpath((new DpsXmlBuilder)->construir($this->nota(['ambiente' => 1])));
+        $this->assertSame(0, (int) $producao->evaluate('count(//n:infDPS/n:finNFSe)'));
+
+        config()->set('nfse.dps.fin_nfse', true);
+
+        $forcado = $this->xpath((new DpsXmlBuilder)->construir($this->nota(['ambiente' => 1])));
+        $this->assertSame('0', $forcado->evaluate('string(//n:infDPS/n:finNFSe)'));
+    }
+
+    #[Test]
     public function optante_do_simples_declara_p_tot_trib_sn_e_nao_ind_tot_trib(): void
     {
         // Para esse regime o indTotTrib é recusado com E0712.

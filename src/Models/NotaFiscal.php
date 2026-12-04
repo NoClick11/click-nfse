@@ -13,7 +13,7 @@ class NotaFiscal extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'faturavel_type', 'faturavel_id', 'referencia_externa',
+        'emitente', 'faturavel_type', 'faturavel_id', 'referencia_externa',
         'ambiente', 'serie', 'n_dps', 'dps_id', 'chave_acesso', 'numero_nfse',
         'status', 'c_trib_nac', 'descricao_servico', 'valor_servico', 'competencia',
         'tomador_documento', 'tomador_tipo_doc', 'tomador_nome', 'tomador_email',
@@ -21,7 +21,7 @@ class NotaFiscal extends Model
         'cancelamento_status', 'cancelamento_tipo_evento', 'cancelamento_n_ped',
         'cancelamento_evento_id', 'cancelamento_motivo_codigo', 'cancelamento_motivo',
         'cancelamento_xml', 'cancelamento_retorno_xml', 'cancelamento_erros', 'cancelado_at',
-        'emitido_at',
+        'emitido_at', 'versoes_anteriores',
     ];
 
     /** Linha criada e número alocado, ainda não enviada à Sefin. */
@@ -42,6 +42,12 @@ class NotaFiscal extends Model
 
     /** Pagamento não elegível para emissão (ex.: produto sem código de serviço). */
     public const STATUS_INAPTA = 'INAPTA';
+
+    /**
+     * Número já reservado, aguardando a confirmação do percentual de tributos
+     * do mês (Simples Nacional). Emitida assim que o percentual é confirmado.
+     */
+    public const STATUS_AGUARDANDO_ALIQUOTA = 'AGUARDANDO_ALIQUOTA';
 
     /** Evento de cancelamento (101101) enviado, aguardando confirmação. */
     public const CANC_SOLICITADO = 'SOLICITADO';
@@ -85,6 +91,7 @@ class NotaFiscal extends Model
             'resposta_api' => 'array',
             'erros' => 'array',
             'cancelamento_erros' => 'array',
+            'versoes_anteriores' => 'array',
         ];
     }
 
@@ -105,6 +112,21 @@ class NotaFiscal extends Model
         return $this->status === self::STATUS_AUTORIZADA;
     }
 
+    public function estaCancelada(): bool
+    {
+        return $this->status === self::STATUS_CANCELADA;
+    }
+
+    /**
+     * Uma nota cancelada pode ser substituída por uma nova (ex.: percentual de
+     * tributos errado). Continua sendo a única nota do faturável: os dados da
+     * cancelada vão para `versoes_anteriores`.
+     */
+    public function podeEmitirNovamente(): bool
+    {
+        return $this->estaCancelada() && $this->faturavel_id !== null;
+    }
+
     /**
      * Placeholder de um pagamento que não pôde gerar nota (ex.: tomador sem
      * CPF/CNPJ válido). Pode ser emitida manualmente após o cadastro ser
@@ -123,7 +145,11 @@ class NotaFiscal extends Model
      */
     public function podeReemitir(): bool
     {
-        return in_array($this->status, [self::STATUS_PENDENTE, self::STATUS_ERRO], true);
+        return in_array($this->status, [
+            self::STATUS_PENDENTE,
+            self::STATUS_ERRO,
+            self::STATUS_AGUARDANDO_ALIQUOTA,
+        ], true);
     }
 
     /**
@@ -137,6 +163,7 @@ class NotaFiscal extends Model
             self::STATUS_PENDENTE,
             self::STATUS_ERRO,
             self::STATUS_REJEITADA,
+            self::STATUS_AGUARDANDO_ALIQUOTA,
         ], true);
     }
 

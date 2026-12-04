@@ -26,9 +26,15 @@ class NfseNacionalGateway
 
     private string $urlAdn;
 
+    /**
+     * @param  string|null  $codigoMunicipio  município do emitente (IBGE), usado nas
+     *                                        consultas de parametrização quando a
+     *                                        chamada não informa outro
+     */
     public function __construct(
         private CertificadoService $certificado,
         ?int $ambiente = null,
+        private ?string $codigoMunicipio = null,
     ) {
         $this->ambiente = $ambiente ?? (int) config('nfse.ambiente');
         $this->urlSefin = rtrim((string) config("nfse.urls.{$this->ambiente}"), '/');
@@ -114,7 +120,7 @@ class NfseNacionalGateway
      */
     public function consultarAliquota(string $codigoServico, CarbonInterface $competencia, ?string $codigoMunicipio = null): Response
     {
-        $municipio = $codigoMunicipio ?? (string) config('nfse.emitente.cod_municipio');
+        $municipio = $codigoMunicipio ?? $this->codigoMunicipioPadrao();
 
         return $this->cliente()->get(sprintf(
             '%s/parametrizacao/%s/%s/%s/aliquota',
@@ -130,7 +136,7 @@ class NfseNacionalGateway
      */
     public function consultarHistoricoAliquotas(string $codigoServico, ?string $codigoMunicipio = null): Response
     {
-        $municipio = $codigoMunicipio ?? (string) config('nfse.emitente.cod_municipio');
+        $municipio = $codigoMunicipio ?? $this->codigoMunicipioPadrao();
 
         return $this->cliente()->get(sprintf(
             '%s/parametrizacao/%s/%s/historicoaliquotas',
@@ -145,9 +151,14 @@ class NfseNacionalGateway
      */
     public function consultarConvenio(?string $codigoMunicipio = null): Response
     {
-        $municipio = $codigoMunicipio ?? (string) config('nfse.emitente.cod_municipio');
+        $municipio = $codigoMunicipio ?? $this->codigoMunicipioPadrao();
 
         return $this->cliente()->get($this->urlAdn.'/parametrizacao/'.$municipio.'/convenio');
+    }
+
+    private function codigoMunicipioPadrao(): string
+    {
+        return $this->codigoMunicipio ?? (string) config('nfse.emitente.cod_municipio');
     }
 
     /**
